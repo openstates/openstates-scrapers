@@ -314,10 +314,21 @@ class LABillScraper(Scraper, LXMLMixin):
         except IndexError:
             digests = []
 
-        try:
-            versions = sbp("Text")
-        except IndexError:
-            versions = []
+        # Text version names come from a fixed set with no commas, so the
+        # menu has them as the subpage does; anything else falls back to it
+        versions = menu_links("Text")
+        if not versions or not all(
+            re.match(
+                r"[A-Z]+\d+ (Original|Engrossed|Reengrossed|Re-Reengrossed"
+                r"|Enrolled|Act ?\d*)$",
+                a.text or "",
+            )
+            for a in versions
+        ):
+            try:
+                versions = sbp("Text")
+            except IndexError:
+                versions = []
 
         try:
             amendments = sbp("Amendments")
