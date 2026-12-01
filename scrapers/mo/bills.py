@@ -516,7 +516,6 @@ class MOBillScraper(Scraper, LXMLMixin):
     def parse_house_actions(self, response, bill):
         # add actions
         bill_actions = response.xpath("//BillInformation/Action")
-        old_action_url = ""
         votes = []
         used_rolls = []
 
@@ -586,10 +585,6 @@ class MOBillScraper(Scraper, LXMLMixin):
                 chamber=actor,
                 classification=type_class,
             )
-            if old_action_url != action_url:
-                bill.add_source(action_url)
-
-            old_action_url = action_url
 
             # get journals (uncomments if this script needs)
             # journal_link = action.xpath('./JournalLink/text()').get()
