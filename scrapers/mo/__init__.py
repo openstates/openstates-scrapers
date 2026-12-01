@@ -138,6 +138,15 @@ class Missouri(State):
             "name": "2026 Regular Session",
             "start_date": "2026-01-07",
             "end_date": "2026-05-15",
+            "active": False,
+        },
+        {
+            "_scraped_name": "2027 Regular Session",
+            "classification": "primary",
+            "identifier": "2027",
+            "name": "2027 Regular Session",
+            "start_date": "2027-01-06",
+            "end_date": "2027-05-14",
             "active": True,
         },
     ]
