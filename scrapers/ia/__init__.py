@@ -75,8 +75,18 @@ class Iowa(State):
             "name": "2025-2026 Regular Session",
             "start_date": "2025-01-13",
             "end_date": "2026-05-03",
-            "active": True,
+            "active": False,
             "extras": {"ordinal": 91},
+        },
+        {
+            "_scraped_name": "General Assembly: 92",
+            "classification": "primary",
+            "identifier": "2027-2028",
+            "name": "2027-2028 Regular Session",
+            "start_date": "2027-01-11",
+            "end_date": "2027-04-30",
+            "active": True,
+            "extras": {"ordinal": 92},
         },
     ]
     ignored_scraped_sessions = [
