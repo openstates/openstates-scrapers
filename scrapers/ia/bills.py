@@ -40,9 +40,29 @@ class IABillScraper(IAScraper):
             return
 
         session_id = self.get_session_id(session)
-        self.subjects = self.scrape_all_subjects(session_id)
         url = f"https://www.legis.iowa.gov/legislation/findLegislation/allbills?ga={session_id}"
         page = lxml.html.fromstring(req_session.get(url).text)
+        # when prefiling, trying to fetch a GA that has been added to the website but not the allbills endpoint,
+        # will return bills from the last active GA.
+        # so check for them, and exit if the provided GA doesn't match.
+        # Don't remove this code once the session starts, we'll need it for future prefiles.
+        selected_ga_text = " ".join(
+            page.xpath(
+                '//ul[contains(concat(" ", normalize-space(@class), " "), " ga ")]'
+                '/li[contains(concat(" ", normalize-space(@class), " "), '
+                '" selected ")]//text()'
+            )
+        )
+        selected_ga_match = re.search(r"General Assembly:\s*(\d+)", selected_ga_text)
+        selected_ga = selected_ga_match.group(1) if selected_ga_match else None
+        if selected_ga != str(session_id):
+            self.warning(
+                f"All Bills page returned General Assembly {selected_ga or 'unknown'} "
+                f"when {session_id} was requested; skipping introduced bills."
+            )
+            return
+
+        self.subjects = self.scrape_all_subjects(session_id)
         for option in page.xpath("//*[@id='sortableTable']/tbody/tr"):
             bill_id = option.xpath("td[2]/a/text()")[0]
             title = option.xpath("td[3]/text()")[0].split("(")[0]
