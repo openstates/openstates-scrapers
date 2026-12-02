@@ -95,6 +95,14 @@ class Maine(State):
             "name": "132nd Legislature (2025-2026)",
             "start_date": "2024-12-04",
             "end_date": "2026-04-29",
+            "active": False,
+        },
+        {
+            "_scraped_name": "133rd Legislature",
+            "identifier": "133",
+            "name": "133rd Legislature (2027-2028)",
+            "start_date": "2026-12-02",
+            "end_date": "2027-06-16",
             "active": True,
         },
     ]
