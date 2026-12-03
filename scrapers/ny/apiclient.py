@@ -30,10 +30,7 @@ class OpenLegislationAPIClient(object):
         # endpoints reject `full=true` and only return bill summaries. Full
         # bill data must be fetched per-bill from the `bill` resource below.
         # See: https://legislation.nysenate.gov/static/docs/html/migration.html
-        bills=(
-            "bills/{session_year}?limit={limit}&offset={offset}"
-            "&sort={sort_order}"
-        ),
+        bills=("bills/{session_year}?limit={limit}&offset={offset}&sort={sort_order}"),
         # Lightweight listing used only to check whether a session has bills.
         bills_ids_only=(
             "bills/{session_year}?limit={limit}&offset={offset}&idsOnly=true"
