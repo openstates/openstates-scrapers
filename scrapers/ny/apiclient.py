@@ -26,9 +26,17 @@ class OpenLegislationAPIClient(object):
 
     root = "https://legislation.nysenate.gov/api/3/"
     resources = dict(
+        # As of the Open Legislation API migration, bill search/listing
+        # endpoints reject `full=true` and only return bill summaries. Full
+        # bill data must be fetched per-bill from the `bill` resource below.
+        # See: https://legislation.nysenate.gov/static/docs/html/migration.html
         bills=(
-            "bills/{session_year}?limit={limit}&offset={offset}&full={full}"
+            "bills/{session_year}?limit={limit}&offset={offset}"
             "&sort={sort_order}"
+        ),
+        # Lightweight listing used only to check whether a session has bills.
+        bills_ids_only=(
+            "bills/{session_year}?limit={limit}&offset={offset}&idsOnly=true"
         ),
         bill=("bills/{session_year}/{bill_id}?summary={summary}&detail={detail}"),
         bill_updates="bills/{session_year}/{bill_id}/updates?",
