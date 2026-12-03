@@ -15,6 +15,7 @@ from openstates.scrape import Scraper, Event
 # to:
 #   https://alaleg.gov
 
+
 class ALEventScraper(Scraper, LXMLMixin):
     def scrape(self, start=None):
         gql_url = "https://alaleg.gov/graphql"
