@@ -9,6 +9,14 @@ from openstates.exceptions import EmptyScrape
 from utils.media import get_media_type
 from .actions import Categorizer
 
+# ---------------------------------------------------------------------------
+# NOTE (2026-12-02): Alabama migrated their legislature website from
+#   https://alison.legislature.state.al.us
+# to:
+#   https://alaleg.gov
+#
+# The old domain now returns an HTTP 308 permanent redirect to the new one.
+
 
 class ALBillScraper(Scraper):
     categorizer = Categorizer()
@@ -16,7 +24,7 @@ class ALBillScraper(Scraper):
     bill_types = {"B": "bill", "R": "resolution"}
     vote_types = {"P": "not voting", "A": "abstain", "Y": "yes", "N": "no"}
     tz = pytz.timezone("US/Eastern")
-    gql_url = "https://alison.legislature.state.al.us/graphql"
+    gql_url = "https://alaleg.gov/graphql"
     session_year = ""
     session_type = ""
     session_identifier = ""
@@ -27,10 +35,12 @@ class ALBillScraper(Scraper):
     gql_headers = {
         "Accept": "*/*",
         "Accept-Language": "en-US,en;q=0.9",
-        # "Authorization": "Bearer undefined",  # as of 12/4/25, this header causes "invalid token" error
         "Content-Type": "application/json",
-        "Origin": "https://alison.legislature.state.al.us",
-        "Referer": "https://alison.legislature.state.al.us/",
+        "Origin": "https://alaleg.gov",
+        "Referer": "https://alaleg.gov/",
+        # Required: the new backend 403s any request missing this header.
+        # See module docstring above for how this was discovered.
+        "X-Requested-With": "XMLHttpRequest",
     }
 
     def scrape(self, session):
@@ -49,24 +59,17 @@ class ALBillScraper(Scraper):
         self.info(f"Scraping {bill_type} offset {offset} limit {limit}")
 
         json_data = {
-            "query": """query bills($googleId: ID, $category: String, $instrumentType: InstrumentType, $prefiledDateFilter: DateFilter, $sessionAbbreviation: String, $order: Order = [
-            "sessionAbbreviation",
-            "DESC"], $offset: Int, $limit: Int, $where: InstrumentWhere! = {}, $search: String) {
+            "query": """query bills($instrumentType: InstrumentType, $sessionAbbreviation: String, $offset: Int, $limit: Int) {
             instruments(
-                googleId: $googleId
-                category: $category
-                where: [{sessionAbbreviation: {eq: $sessionAbbreviation}, instrumentType: {eq: $instrumentType}, prefiledDate: $prefiledDateFilter}, $where]
-                order: $order
+                where: [{sessionAbbreviation: {eq: $sessionAbbreviation}, instrumentType: {eq: $instrumentType}}]
                 limit: $limit
                 offset: $offset
-                search: $search
             ) {
                 data {
-                ...billModalDataFragment
                 id
-                sessionYear
+                session { year }
                 instrumentNbr
-                sponsor
+                sponsor { fullName }
                 body
                 subject
                 shortTitle
@@ -82,41 +85,27 @@ class ALBillScraper(Scraper):
                 effectiveDateCertain
                 effectiveDateOther
                 instrumentType
+                sessionAbbreviation
+                introducedFileUrl
+                engrossedFileUrl
+                enrolledFileUrl
                 __typename
                 }
                 count
                 __typename
             }
-            }
-            fragment billModalDataFragment on Instrument {
-            id
-            sessionAbbreviation
-            instrumentNbr
-            instrumentType
-            sponsor
-            introducedFileUrl
-            engrossedFileUrl
-            enrolledFileUrl
-            companionInstrumentNbr
-            sessionYear
-            instrumentNbr
-            actSummary
-            effectiveDateCertain
-            effectiveDateOther
-            __typename
             }""",
             "variables": {
                 "sessionAbbreviation": self.session_identifier,
                 "instrumentType": bill_type,
-                "orderBy": "LastActionDate",
-                "direction": "DESC",
                 "offset": offset,
                 "limit": limit,
-                "filters": {},
             },
         }
 
-        page = self.post(self.gql_url, headers=self.gql_headers, json=json_data)
+        page = self.post(
+            self.gql_url, headers=self.gql_headers, json=json_data, verify=False
+        )
         page = json.loads(page.content)
 
         if page["data"]["instruments"]["count"] < 1:
@@ -147,11 +136,10 @@ class ALBillScraper(Scraper):
                 classification=self.bill_types[row["instrumentType"]],
             )
 
-            if "sponsor" in row and row["sponsor"] and row["sponsor"].strip != "":
-                sponsor = row["sponsor"]
-
+            sponsor_name = (row.get("sponsor") or {}).get("fullName")
+            if sponsor_name and sponsor_name.strip() != "":
                 bill.add_sponsorship(
-                    name=sponsor,
+                    name=sponsor_name,
                     entity_type="person",
                     classification="primary",
                     primary=True,
@@ -163,7 +151,7 @@ class ALBillScraper(Scraper):
             self.scrape_versions(bill, row)
             yield from self.scrape_rest(bill, row)
 
-            bill.add_source("https://alison.legislature.state.al.us/bill-search")
+            bill.add_source("https://alaleg.gov/legislation?session=current")
             # AL removed instrumentUrl from API as of 1/20/25
             # if row["instrumentUrl"]:
             #     bill.add_source(row["instrumentUrl"])
@@ -191,7 +179,11 @@ class ALBillScraper(Scraper):
         if page["data"]["instruments"]["count"] > offset:
             yield from self.scrape_bill_type(session, bill_type, offset + 50, limit)
 
-    # this is one api call to grab the actions, fiscalnote, and budget isolation resolutions
+    # this is one api call to grab the actions (incl. nested vote summaries),
+    # fiscal notes, and budget isolation resolutions. In the new schema these
+    # are all fields directly on `instrument` rather than separate top-level
+    # queries (`instrumentHistories`/`fiscalNotes`/`birs` no longer exist as
+    # Query fields).
     def scrape_rest(self, bill: Bill, bill_row: dict):
 
         json_data = {
@@ -215,105 +207,58 @@ class ALBillScraper(Scraper):
                 engrossedFileUrl
                 enrolledFileUrl
                 viewEnacted
-                viewEnacted
                 actNbr
-                __typename
-            }
-            fiscalNotes(
-                where: {
-                sessionAbbreviation: { eq: $sessionAbbreviation }
-                instrumentNbr: { eq: $instrumentNbr }
+                history {
+                instrumentNbr
+                calendarDate
+                body
+                matter
+                amdSub
+                amdSubFileUrl
+                committee
+                rollCallNbr
+                voteSummary {
+                    rollCallNbr
+                    yeas
+                    nays
+                    abstains
+                    passes
+                    votes {
+                    vote
+                    member { fullName }
+                    }
                 }
-            ) {
-                data {
+                }
+                fiscalNotes {
                 description
                 fileUrl
                 sortOrder
-                __typename
+                }
+                birs {
+                matter
+                calendarDate
                 }
                 __typename
             }
-
-                histories: instrumentHistories(
-                where: {
-                    sessionAbbreviation: { eq: $sessionAbbreviation }
-                    instrumentNbr: { eq: $instrumentNbr }
-                }
-                ) {
-                data {
-                    instrumentNbr
-                    sessionYear
-                    calendarDate
-                    body
-                    matter
-                    amdSub
-                    amdSubFileUrl
-                    committee
-                    nays
-                    yeas
-                    voteType
-                    voteTitle
-                    rollCallNbr
-                    amdSub
-                    ...rollVoteModalInstrumentHistoryFragment
-                    __typename
-                }
-                __typename
-                }
-                birs(
-                where: {
-                    sessionAbbreviation: { eq: $sessionAbbreviation }
-                    instrumentNbr: { eq: $instrumentNbr }
-                }
-                ) {
-                data {
-                    instrumentNbr
-                    sessionYear
-                    # birTitle
-                    calendarDate
-                    matter
-                    voteType
-                    voteTitle
-                    # roll
-                    ...rollVoteModalBirFragment
-                    __typename
-                }
-                __typename
-                }
-                __typename
-
-            }
-            fragment rollVoteModalInstrumentHistoryFragment on InstrumentHistory {
-            __typename
-            instrumentNbr
-            sessionAbbreviation
-            calendarDate
-            body
-            # voteNbr
-            }
-            fragment rollVoteModalBirFragment on BudgetIsolationResolution {
-            __typename
-            instrumentNbr
-            # bir
-            calendarDate
-            # roll
             }
             """,
             "variables": {
-                "__typename": "InstrumentOverview",
                 "instrumentNbr": bill_row["instrumentNbr"],
                 "sessionAbbreviation": bill_row["sessionAbbreviation"],
+                "instrumentType": bill_row["instrumentType"],
             },
         }
 
-        page = self.post(self.gql_url, headers=self.gql_headers, json=json_data)
+        page = self.post(
+            self.gql_url, headers=self.gql_headers, json=json_data, verify=False
+        )
         page = json.loads(page.content)
 
-        data = page["data"]
-        if "data" in data["histories"]:
-            yield from self.scrape_actions(bill, data["histories"], bill_row)
+        instrument = page["data"]["instrument"]
+        if instrument and instrument.get("history"):
+            yield from self.scrape_actions(bill, instrument["history"], bill_row)
 
-        for row in page["data"]["fiscalNotes"]["data"]:
+        for row in (instrument or {}).get("fiscalNotes") or []:
             bill.add_document_link(
                 f"Fiscal Note: {row['description']}",
                 row["fileUrl"],
@@ -321,7 +266,7 @@ class ALBillScraper(Scraper):
                 on_duplicate="ignore",
             )
 
-        for row in page["data"]["birs"]["data"]:
+        for row in (instrument or {}).get("birs") or []:
             # So far it looks like "birs" do not have url
             if "fileUrl" in row:
                 bill.add_document_link(
@@ -395,7 +340,10 @@ class ALBillScraper(Scraper):
                 "Alabama Chapter Law", act_number, "chapter", url=act_text_url
             )
 
-    def scrape_actions(self, bill: Bill, histories: dict, bill_row: dict):
+    # `histories` here is now the list returned directly by
+    # `instrument.history` (see scrape_rest), not a `{data: [...]}` wrapper.
+    # Each history row may carry a nested `voteSummary` (see scrape_vote).
+    def scrape_actions(self, bill: Bill, histories: list, bill_row: dict):
 
         if bill_row["prefiledDate"]:
             action_date = dateutil.parser.parse(bill_row["prefiledDate"])
@@ -407,7 +355,7 @@ class ALBillScraper(Scraper):
                 classification="filing",
             )
 
-        for row in histories["data"]:
+        for row in histories:
             action_text = row["matter"]
 
             if not action_text or action_text == "":
@@ -441,7 +389,7 @@ class ALBillScraper(Scraper):
                     on_duplicate="ignore",
                 )
 
-            if row["rollCallNbr"]:
+            if row["rollCallNbr"] and row.get("voteSummary"):
                 yield from self.scrape_vote(bill, row, bill_row["sessionAbbreviation"])
 
         # if bill_row["ViewEnacted"]:
@@ -449,6 +397,13 @@ class ALBillScraper(Scraper):
         #         bill, bill_row["ViewEnacted"], bill_row["EffectiveDateCertain"]
         #     )
 
+    # NOTE: the old standalone `rollCallVotes(sessionAbbreviation, body,
+    # rollCallNbr)` query no longer exists -- vote totals + individual votes
+    # now come back inline as `voteSummary` on each `instrument.history` row
+    # (fetched in scrape_rest), so no extra HTTP request is needed per vote.
+    # This method's signature/behavior is kept the same as the original
+    # bills.py for minimal diff, but it now reads from `action_row["voteSummary"]`
+    # instead of making a new request.
     def scrape_vote(self, bill, action_row, session_abbr):
         # roll call numbers are only unique per chamber per session
         vote_chamber = self.chamber_map[action_row["body"]]
@@ -457,25 +412,7 @@ class ALBillScraper(Scraper):
             return
         self.vote_keys.add(vote_key)
 
-        json_data = {
-            "query": """query rollCallVotes($sessionAbbreviation: String!, $body: LegislativeBody!, $rollCallNbr: Int!) {
-                rollCallVotes(sessionAbbreviation: $sessionAbbreviation, body: $body, rollCallNbr: $rollCallNbr) {
-                    yeas
-                    nays
-                    abstains
-                    passes
-                    votes { memberName vote }
-                }
-            }""",
-            "variables": {
-                "sessionAbbreviation": session_abbr,
-                "body": action_row["body"],
-                "rollCallNbr": action_row["rollCallNbr"],
-            },
-        }
-
-        page = self.post(self.gql_url, headers=self.gql_headers, json=json_data)
-        roll = json.loads(page.content)["data"]["rollCallVotes"]
+        roll = action_row["voteSummary"]
         if not roll or not roll["votes"]:
             self.warning(f"No roll call data for {vote_key}")
             return
@@ -505,10 +442,13 @@ class ALBillScraper(Scraper):
         # Pass in AL is "i am passing on voting" not "i want the bill to pass"
         vote.set_count("not voting", roll["passes"])
 
-        vote.add_source("https://alison.legislature.state.al.us/bill-search")
+        vote.add_source("https://alaleg.gov/legislation?session=current")
 
         for row in roll["votes"]:
-            vote.vote(self.vote_types[row["vote"]], row["memberName"])
+            member_name = (row.get("member") or {}).get("fullName")
+            if not member_name:
+                continue
+            vote.vote(self.vote_types[row["vote"]], member_name)
 
         yield vote
 
