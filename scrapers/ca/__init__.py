@@ -442,6 +442,15 @@ class California(State):
             "end_date": "2024-12-02",
             "active": False,
         },
+        {
+            "_scraped_name": "2027-2028",
+            "classification": "primary",
+            "identifier": "20272028",
+            "name": "2027-2028 Regular Session",
+            "start_date": "2026-12-07",
+            "end_date": "2028-11-30",
+            "active": False,
+        },
     ]
     ignored_scraped_sessions = [
         "2013-2014",
