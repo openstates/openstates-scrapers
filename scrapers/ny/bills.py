@@ -188,8 +188,6 @@ class NYBillScraper(Scraper):
         # 1000 is the current maximum returned record limit for all Open
         # Legislature API calls that use the parameter.
         limit = 1000
-        # Flag whether to retrieve full bill data.
-        full = True
         while True:
             # Updating the offset before the page matters here.
             offset = limit * page + 1
@@ -223,12 +221,13 @@ class NYBillScraper(Scraper):
                     )
                 )
             else:
+                # Bill listing no longer returns full bills; this returns
+                # summaries only. Full bill data is fetched per-bill below.
                 response = self.api_client.get(
                     "bills",
                     session_year=start_year,
                     limit=limit,
                     offset=offset,
-                    full=full,
                 )
 
             if (
@@ -248,6 +247,17 @@ class NYBillScraper(Scraper):
                         "bill",
                         session_year=bill["item"]["session"],
                         bill_id=bill["item"]["printNo"],
+                        summary=False,
+                        detail=True,
+                    )
+                    bill = resp["result"]
+                else:
+                    # The bill listing only returns summaries now, so fetch
+                    # the full bill individually.
+                    resp = self.api_client.get(
+                        "bill",
+                        session_year=bill["session"],
+                        bill_id=bill["basePrintNo"],
                         summary=False,
                         detail=True,
                     )

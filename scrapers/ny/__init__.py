@@ -88,6 +88,15 @@ class NewYork(State):
             "active": True,
             "extras": {"assembly_speaker": "Heastie"},
         },
+        {
+            "_scraped_name": "2027",
+            "identifier": "2027-2028",
+            "name": "2027 Regular Session",
+            "start_date": "2027-01-06",
+            "end_date": "2027-06-10",
+            "active": False,
+            "extras": {"assembly_speaker": "Heastie"},
+        },
     ]
     ignored_scraped_sessions = []
 
@@ -102,7 +111,7 @@ class NewYork(State):
         for start_year in range(2007, end_year + 1, 2):
             try:
                 response = scraper.get(
-                    f"https://legislation.nysenate.gov/api/3/bills/{start_year}?limit=1&offset=1&full=True&sort=",
+                    f"https://legislation.nysenate.gov/api/3/bills/{start_year}?limit=1&offset=1&idsOnly=true&sort=",
                     params=params,
                     timeout=60,
                 )
