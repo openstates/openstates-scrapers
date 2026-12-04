@@ -613,7 +613,100 @@ class MOBillScraper(Scraper, LXMLMixin):
             #         media_type=mimetype,
             #         on_duplicate="ignore",
             #     )
+        votes.extend(
+            self.parse_house_text_roll_calls(response, bill, votes, used_rolls)
+        )
         return votes
+
+    def parse_house_text_roll_calls(self, response, bill, votes, used_rolls):
+        """Floor roll calls listed under a bill version but on no action.
+
+        The version's roll calls (with their PDF) usually repeat an action's
+        totals, but some are on no action: previous questions, motions to
+        recommit, and every roll call of measures like 2026 HC 1 and HR 1.
+        """
+        seen = set()
+        for v in votes:
+            counts = {c["option"]: c["value"] for c in v.counts}
+            seen.add((counts["yes"], counts["no"], counts["other"]))
+        for rc in response.xpath("//BillInformation/BillText/RollCalls/RollCall"):
+            totals = tuple(
+                int(rc.findtext(tag) or 0)
+                for tag in ("TotalYes", "TotalNo", "TotalPresent")
+            )
+            if totals in seen:
+                continue
+            seen.add(totals)
+            url = rc.findtext("RollCallPDF")
+            header = self._roll_call_header(url)
+            if not header:
+                continue
+            date, calendar, question = header
+            motion = f"{calendar}: {question}" if question else calendar
+            yes, no, present = totals
+            vote = VoteEvent(
+                chamber="lower",
+                motion_text=f"{motion} - AYES: {yes} NOES: {no} PRESENT: {present}",
+                result="pass" if yes > no else "fail",
+                # a roll call on the calendar's own question is the measure's
+                # passage (or adoption) on third reading
+                classification=(
+                    "passage" if "THIRD READ" in calendar and not question else "other"
+                ),
+                start_date=TIMEZONE.localize(date),
+                bill=bill,
+            )
+            vote.set_count("yes", yes)
+            vote.set_count("no", no)
+            vote.set_count("other", present)
+            # voter names come from that day's journal, which actions cite
+            # (page ranges vary, so try each until one has this roll)
+            for action in response.xpath("//BillInformation/Action"):
+                if not vote.votes and (
+                    action.xpath("./PubDate/text()")[0] == f"{date:%Y-%m-%d}"
+                    and action.xpath("./HouseJournalStartPage")
+                ):
+                    self._add_journal_roll(vote, action, bill, used_rolls)
+            vote.add_source(url)
+            yield vote
+
+    def _roll_call_header(self, url):
+        """(date, calendar, question) from a House roll call PDF's header, e.g.
+        "HCs FOR THIRD READING ... Date : 1/22/2026", then the bill, sponsor,
+        title and LR number lines, then the motion if it isn't the calendar's
+        own question ("PREVIOUS QUESTION")."""
+        try:
+            filename, _ = self.urlretrieve(url)
+        except HTTPError:
+            self.warning(f"Could not fetch roll call {url}")
+            return None
+        text = convert_pdf(filename, "text").decode("utf-8", "replace")
+        os.remove(filename)
+        match = re.search(
+            r"Session Day\s*:\s*\d+\s+(?P<calendar>.+?)\s+Date\s*:\s*(?P<date>[\d/]+)",
+            text,
+        )
+        if not match:
+            self.warning(f"Could not read roll call header in {url}")
+            return None
+        date = dt.datetime.strptime(match.group("date"), "%m/%d/%Y")
+        lines = [line.strip() for line in text[match.end() :].splitlines()]
+        lines = [line for line in lines if line]
+        # after "Roll Call : N  <bill>": sponsor, title (1+ lines), LR number
+        lr = next(
+            (
+                i
+                for i, line in enumerate(lines)
+                if re.fullmatch(r"\d+[HS]\.\d+\w", line)
+            ),
+            None,
+        )
+        question = []
+        for line in lines[lr + 1 :] if lr is not None else []:
+            if re.match(r"[YN@P]\s+-\s", line):
+                break
+            question.append(line)
+        return date, match.group("calendar"), " ".join(question)
 
     @lru_cache(maxsize=None)
     def _journal_rolls(self, url):
