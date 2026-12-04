@@ -242,12 +242,17 @@ class MEBillScraper(SSLRetryMixin, Scraper):
                 chamber_title, name = [
                     x.strip() for x in re.search(rgx, text).groups()[:2]
                 ]
-                if chamber_title in ["President", "Speaker"]:
-                    spon_chamber = chamber
-                else:
-                    spon_chamber = {"Senator": "upper", "Representative": "lower"}[
-                        chamber_title
-                    ]
+                # "Speaker" always means Speaker of the House (lower), and
+                # "President" always means President of the Senate (upper) -
+                # regardless of which chamber this bill started in. So a
+                # Senate bill can list the House Speaker as a cosponsor,
+                # and vice versa.
+                spon_chamber = {
+                    "Speaker": "lower",
+                    "President": "upper",
+                    "Senator": "upper",
+                    "Representative": "lower",
+                }[chamber_title]
                 bill.add_sponsorship(
                     name=name.strip(),
                     chamber=spon_chamber,
