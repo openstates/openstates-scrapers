@@ -5,7 +5,7 @@ import scrapelib
 import collections
 import functools
 import zlib
-from datetime import date
+from datetime import date, timedelta
 from utils.media import get_media_type
 
 from openstates.scrape import Scraper, Bill, VoteEvent
@@ -246,13 +246,17 @@ class MIBillScraper(Scraper):
                     )
 
                 # Parse and validate vote results
-                results = self.parse_roll_call(
-                    vote_url, rc_num, bill.legislative_session
+                vote_url = self.find_journal(vote_url)
+                results = (
+                    self.parse_roll_call(vote_url, rc_num, bill.legislative_session)
+                    if vote_url
+                    else {}
                 )
 
                 if results == {}:
-                    # the bill page links a journal without this roll call (a
-                    # site error), so keep the action text's counts, no voters
+                    # the bill page links a journal without this roll call, or
+                    # one that doesn't exist (site errors), so keep the action
+                    # text's counts, no voters
                     counts = {
                         option: int(count.group(1))
                         for option in ("yeas", "nays", "excused", "not voting")
@@ -271,7 +275,7 @@ class MIBillScraper(Scraper):
                         vote.set_count(
                             {"yeas": "yes", "nays": "no"}.get(option, option), value
                         )
-                    vote.add_source(vote_url)
+                    vote.add_source(vote_url or bill.sources[0]["url"])
                     yield vote
                 elif results is not None:
                     vote_passed = len(results["yes"]) > len(results["no"])
@@ -359,6 +363,28 @@ class MIBillScraper(Scraper):
     @functools.cache
     def get_journal(self, url):
         return zlib.compress(self.get(url, headers=self.headers, verify=False).content)
+
+    def find_journal(self, url):
+        """The journal URL, or the previous day's when the bill page dates the
+        journal a day late (2025 SB 78 links 2025-SJ-05-21-046, which is
+        published as 2025-SJ-05-20-046). None if neither can be fetched."""
+        urls = [url]
+        # "2025-SJ-05-21-046.htm" -> "2025-SJ-05-20-046.htm"
+        match = re.search(r"(\d{4})-([HS]J)-(\d{2})-(\d{2})-(\d+)\.htm$", url)
+        if match:
+            year, journal, month, day, number = match.groups()
+            earlier = date(int(year), int(month), int(day)) - timedelta(days=1)
+            urls.append(
+                url[: match.start()]
+                + f"{earlier:%Y}-{journal}-{earlier:%m-%d}-{number}.htm"
+            )
+        for candidate in urls:
+            try:
+                self.get_journal(candidate)
+                return candidate
+            except scrapelib.HTTPError:
+                self.warning(f"Could not fetch journal {candidate}")
+        return None
 
     def parse_roll_call(self, url, rc_num, session):
         try:
