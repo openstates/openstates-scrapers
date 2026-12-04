@@ -405,7 +405,7 @@ class Utah(State):
             "name": "2026 General Session",
             "start_date": "2026-01-20",
             "end_date": "2026-03-06",
-            "active": True,
+            "active": False,
         },
         {
             "_scraped_name": "2027 General Session",
@@ -416,7 +416,7 @@ class Utah(State):
             # January 19, 2027 to March 5, 2027"
             "start_date": "2027-01-19",
             "end_date": "2027-03-05",
-            "active": False,
+            "active": True,
         },
     ]
     ignored_scraped_sessions = [
