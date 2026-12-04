@@ -126,6 +126,14 @@ class Hawaii(State):
             # appointments the roster page shows without an "Appointed" date
             "extras": {"appointed": {"Ratcliffe": "2026-04-14"}},
         },
+        {
+            "_scraped_name": "2027",
+            "identifier": "2027",
+            "name": "2027 Regular Session",
+            "start_date": "2027-01-20",
+            "end_date": "2027-05-07",
+            "active": False,
+        },
     ]
     ignored_scraped_sessions = [
         "2011",
