@@ -72,11 +72,13 @@ class TestTextRollCalls(unittest.TestCase):
                 (
                     "HCs FOR THIRD READING: PREVIOUS QUESTION"
                     " - AYES: 138 NOES: 8 PRESENT: 2",
-                    ["other"],
+                    [],
                 ),
                 ("HCs FOR THIRD READING - AYES: 138 NOES: 10 PRESENT: 1", ["passage"]),
             ],
         )
+        for vote in votes:
+            vote.validate()
         self.assertEqual(str(votes[0].start_date)[:10], "2026-01-22")
         self.assertEqual(votes[1].sources[0]["url"], "https://example.test/009.003.pdf")
 

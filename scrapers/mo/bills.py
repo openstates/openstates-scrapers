@@ -649,9 +649,10 @@ class MOBillScraper(Scraper, LXMLMixin):
                 motion_text=f"{motion} - AYES: {yes} NOES: {no} PRESENT: {present}",
                 result="pass" if yes > no else "fail",
                 # a roll call on the calendar's own question is the measure's
-                # passage (or adoption) on third reading
+                # passage (or adoption) on third reading; other motions (previous
+                # question, recommit) have no valid vote classification
                 classification=(
-                    "passage" if "THIRD READ" in calendar and not question else "other"
+                    "passage" if "THIRD READ" in calendar and not question else []
                 ),
                 start_date=TIMEZONE.localize(date),
                 bill=bill,
