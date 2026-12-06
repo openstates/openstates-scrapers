@@ -4,7 +4,6 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 import json
-from datetime import datetime
 import lxml.html
 from openstates.scrape import Scraper, Bill
 
@@ -27,6 +26,13 @@ class MABillScraper(Scraper):
         "Senate": "upper",
         "Executive": "executive",
         "Joint": "legislature",
+    }
+    # the words the bill page puts before an API title that starts in lowercase,
+    # by the API's LegislationTypeName (other types get none)
+    title_prefixes = {
+        "Bill": "An Act",
+        "Resolve": "Resolve",
+        "Proposal for Constitutional Amendment": "Proposal for a legislative amendment to the Constitution",
     }
 
     def __init__(self, *args, **kwargs):
@@ -145,55 +151,55 @@ class MABillScraper(Scraper):
             yield from self.scrape_bill(session, chamber_bill_meta, chamber)
 
     def scrape_bill(self, session, bill_meta, chamber):
-        # https://malegislature.gov/Bills/189/SD2739
+        # Bill data comes from the legislature's JSON API, which answers in seconds.
+        # The bill page (https://malegislature.gov/Bills/194/H4000) is slow for many
+        # bills and often times out; it is no longer read. The cosponsor page is
+        # still read, because the API's cosponsor list is in a different order for
+        # about 9% of bills.
+        # https://malegislature.gov/api/swagger/index.html?url=/api/swagger/v1/swagger.json
         bill_id = bill_meta["BillNumber"] or bill_meta["DocketNumber"]
 
         session_for_url = self.replace_non_digits(session)
         bill_url = "https://malegislature.gov/Bills/{}/{}".format(
             session_for_url, bill_id
         )
+        api_url = "https://malegislature.gov/api/GeneralCourts/{}/Documents/{}".format(
+            session_for_url, bill_id
+        )
 
-        try:
-            response = self.get(bill_url, verify=False)
-            self.info("GET (with `requests`) - {}".format(bill_url))
-        except requests.exceptions.RequestException:
-            self.warning("Server Error on {}".format(bill_url))
+        doc = self.get_api_json(api_url)
+        if doc is None:
+            self.warning("Server Error on {}".format(api_url))
             return False
 
-        html = response.text
-
-        page = lxml.html.fromstring(html)
-
-        if not page.xpath('//div[contains(@class, "followable")]/h1/text()'):
-            self.warning("Server Error on {}".format(bill_url))
+        bill_title = (doc.get("Title") or "").strip()
+        if not bill_title:
+            self.warning("Couldn't find title for {}; skipping".format(bill_id))
             return False
-
-        # The state website will periodically miss a few bills' titles for a few days
-        # These titles will be extant on the bill list page, but missing on the bill detail page
-        # The titles are eventually populated under one of two markups
-        try:
-            bill_title = page.xpath('//div[@id="contentContainer"]/div/div/h2/text()')[
-                0
-            ]
-        except IndexError:
-            bill_title = None
-            pass
-
-        if bill_title is None:
-            try:
-                bill_title = page.xpath(
-                    '//div[contains(@class,"followable")]/h1/text()'
-                )[0]
-                bill_title = bill_title.replace("Bill", "").strip()
-            except IndexError:
-                self.warning("Couldn't find title for {}; skipping".format(bill_id))
-                return False
+        # some API titles leave out the opening words the bill page shows
+        # ("relative to ..." for "An Act  relative to ..."; the page has two spaces)
+        title_prefix = self.title_prefixes.get(doc.get("LegislationTypeName"))
+        if title_prefix and bill_title[0].islower():
+            bill_title = "{}  {}".format(title_prefix, bill_title)
 
         bill_types = ["H", "HD", "S", "SD", "SRes"]
         if re.sub("[0-9]", "", bill_id) not in bill_types:
             self.warning("Unsupported bill type for {}; skipping".format(bill_id))
             return False
         classification = "proposed bill" if "D" in bill_id else "bill"
+
+        # the API's history for this bill; read before the bill is built, so a
+        # bill whose history can't be read is skipped rather than saved without
+        # its actions
+        history_url = "{}/DocumentHistoryActions".format(api_url)
+        history = self.get_api_json(history_url, missing_ok=True)
+        if history is None:
+            self.warning("Server Error on {}".format(history_url))
+            return False
+
+        version_url = "https://malegislature.gov/Bills/{}/{}.pdf".format(
+            session_for_url, bill_id
+        )
 
         if "SRes" in bill_id:
             bill_id = bill_id.replace("SRes", "SR")
@@ -206,10 +212,8 @@ class MABillScraper(Scraper):
             classification=classification,
         )
 
-        bill_summary = None
-        if page.xpath('//p[@id="pinslip"]/text()'):
-            bill_summary = page.xpath('//p[@id="pinslip"]/text()')[0].strip()
-        if bill_summary and bill_summary != "":
+        bill_summary = (doc.get("Pinslip") or "").strip()
+        if bill_summary:
             bill.add_abstract(bill_summary, "summary")
 
         if bill_meta["BillNumber"] and bill_meta["DocketNumber"]:
@@ -221,50 +225,62 @@ class MABillScraper(Scraper):
 
         bill.add_source(bill_url)
 
-        # https://malegislature.gov/Bills/189/SD2739 has a presenter
-        # https://malegislature.gov/Bills/189/S2168 no sponsor
-        # Find the non-blank text of the dt following Sponsor or Presenter,
-        # including any child link text.
-        sponsor = page.xpath(
-            '//dt[text()="Sponsor:" or text()="Presenter:"]/'
-            "following-sibling::dd/descendant-or-self::*/text()[normalize-space()]"
-        )
-        # Sponsors always have link that follows pattern <a href="/Legislators/Profile/JNR1/193">Jeffrey N. Roy</a>
-        # If this is a person i.e. "legislators" it will show in sponsor_href.
-        sponsor_href = page.xpath(
-            '//dt[text()="Sponsor:" or text()="Presenter:"]/following-sibling::dd//a/@href'
-        )
-        sponsor_href = sponsor_href[0] if sponsor_href else ""
-        entity_type = (
-            "person" if "legislators/" in sponsor_href.lower() else "organization"
-        )
+        self.add_primary_sponsor(bill, doc)
 
-        if sponsor:
-            sponsor = (
-                sponsor[0]
-                .replace("*", "")
-                .replace("%", "")
-                .replace("This sponsor is an original petitioner.", "")
-                .strip()
-            )
-            bill.add_sponsorship(
-                sponsor, classification="primary", primary=True, entity_type=entity_type
-            )
+        # an empty API cosponsor list means an empty cosponsor page, so the
+        # page is only read when there is someone on it
+        if doc.get("Cosponsors"):
+            self.scrape_cosponsors(bill, bill_url)
 
-        self.scrape_cosponsors(bill, bill_url)
+        # the API has no link to the PDF; every bill's PDF is at this address
+        bill.add_version_link("Bill Text", version_url, media_type="application/pdf")
 
-        version = page.xpath(
-            "//div[contains(@class, 'modalBtnGroup')]/"
-            "a[contains(text(), 'Download PDF') and not(@disabled)]/@href"
-        )
-        if version:
-            version_url = "https://malegislature.gov{}".format(version[0])
-            bill.add_version_link(
-                "Bill Text", version_url, media_type="application/pdf"
-            )
-
-        self.scrape_actions(bill, bill_url, page)
+        self.scrape_actions(bill, history)
         yield bill
+
+    def get_api_json(self, url, missing_ok=False):
+        # Returns the parsed JSON, or None if the request failed. With
+        # missing_ok, the API's 400 for "no history actions" returns [].
+        try:
+            response = self.get(
+                url, verify=False, headers={"Accept": "application/json"}
+            )
+        except requests.exceptions.RequestException:
+            return None
+        if (
+            missing_ok
+            and response.status_code == 400
+            and "No Document History Actions" in response.text
+        ):
+            return []
+        if response.status_code != 200:
+            return None
+        try:
+            return response.json()
+        except ValueError:
+            return None
+
+    def add_primary_sponsor(self, bill, doc):
+        # Matches what the bill page showed as "Sponsor:" or "Presenter:".
+        # Bills with a joint sponsor show "Presenters:" there instead, and the
+        # scraper has never recorded a primary sponsor for them.
+        sponsor = doc.get("PrimarySponsor")
+        if not sponsor or doc.get("JointSponsor"):
+            return
+        name = (sponsor.get("Name") or "").strip()
+        if not name or name == "NONE":
+            return
+        # Type 1 is a legislator; 2 a committee; 3 and 4 other petitioners.
+        # The governor is listed as Type 1 (id GOV...), but the bill page
+        # didn't link her to a legislator profile, so she is an organization.
+        member_id = sponsor.get("Id") or ""
+        if sponsor.get("Type") == 1 and not member_id.startswith("GOV"):
+            entity_type = "person"
+        else:
+            entity_type = "organization"
+        bill.add_sponsorship(
+            name, classification="primary", primary=True, entity_type=entity_type
+        )
 
     def scrape_cosponsors(self, bill, bill_url):
         # https://malegislature.gov/Bills/189/S1194/CoSponsor
@@ -298,45 +314,14 @@ class MABillScraper(Scraper):
                     # district=cosponsor_district
                 )
 
-    def scrape_actions(self, bill, bill_url, page):
-        # the bill page holds the first page of BillHistory when that tab is the
-        # active one; some (e.g. dockets with no history tab) open on Cosponsor
-        if not page.xpath(
-            '//button[@id="BillHistory-tab" and contains(@class, "active")]'
-        ):
-            page = self.get_action_page(bill_url, 1)
-        # XXX: yield from
-        self.scrape_action_page(bill, page)
-
-        max_page = page.xpath(
-            '//ul[contains(@class,"pagination-sm")]/li[last()]/a/@onclick'
-        )
-        if max_page:
-            max_page = re.sub(r"[^\d]", "", max_page[0]).strip()
-            for counter in range(2, int(max_page) + 1):
-                page = self.get_action_page(bill_url, counter)
-                # XXX: yield from
-                self.scrape_action_page(bill, page)
-                # https://malegislature.gov/Bills/189/S3/BillHistory?pageNumber=2
-
-    def get_action_page(self, bill_url, page_number):
-        actions_url = "{}/BillHistory?pageNumber={}".format(bill_url, page_number)
-        return lxml.html.fromstring(self.get_as_ajax(actions_url).text)
-
-    def scrape_action_page(self, bill, page):
-        action_rows = page.xpath("//tbody/tr")
-        for row in action_rows:
-            if len(row.xpath("td[1]/text()")) == 0:
+    def scrape_actions(self, bill, history):
+        for row in history:
+            # the bill page left out rows with no date
+            if not row.get("Date"):
                 continue
-            action_date = row.xpath("td[1]/text()")[0]
-            action_date = datetime.strptime(action_date, "%m/%d/%Y")
-            action_date = action_date.strftime("%Y-%m-%d")
-
-            if row.xpath("td[2]/text()"):
-                action_actor = row.xpath("td[2]/text()")[0]
-                action_actor = self.chamber_map_reverse[action_actor.strip()]
-
-            action_name = row.xpath("string(td[3])")
+            action_date = row["Date"][:10]
+            action_actor = self.chamber_map_reverse[row["Branch"].strip()]
+            action_name = self.action_text(row.get("Action") or "")
 
             # House roll call actions with no YEAS count are left out
             if "Supplement" in action_name and not re.findall(
@@ -357,6 +342,15 @@ class MABillScraper(Scraper):
             for com in attrs.get("committees", []):
                 com = com.strip()
                 action.add_related_entity(com, entity_type="organization")
+
+    def action_text(self, raw):
+        # The API's action is an HTML fragment (e.g. "Virtual<br> <span>Hearing
+        # updated</span>"); keep its text, as the bill page showed it.
+        if "<" in raw or "&" in raw:
+            raw = lxml.html.fragment_fromstring(raw, create_parent="td").text_content()
+        # The bill page linked roll calls with an icon: "-see  <a><span></span>
+        # Roll Call #18</a>", which reads "-see   Roll Call #18".
+        return re.sub(r"-see (Roll Call #)", r"-see   \1", raw)
 
     def get_as_ajax(self, url):
         return self.ajax_session.get(url, timeout=60)
