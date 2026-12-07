@@ -285,7 +285,7 @@ class Mississippi(State):
             "extras": {"house_speaker": "White"},
         },
         {
-            "_scraped_name": "2025 1st Extraordinary Session",
+            "_scraped_name": "2025 First Extraordinary Session",
             "classification": "special",
             "identifier": "20251E",
             "name": "2025 First Extraordinary Session",
@@ -306,13 +306,35 @@ class Mississippi(State):
             "extras": {"house_speaker": "White"},
         },
         {
-            "_scraped_name": "2026 1st Extraordinary Session",
+            "_scraped_name": "2026 First Extraordinary Session",
             "classification": "primary",
             "identifier": "20261E",
             "name": "2026 1st Extraordinary Session",
             "start_date": "2026-07-14",
             "end_date": "2026-07-17",
             "active": True,
+            "extras": {"house_speaker": "White"},
+        },
+        {
+            "_scraped_name": "2026 Second Extraordinary Session",
+            "classification": "special",
+            "identifier": "20262E",
+            "name": "2026 Second Extraordinary Session",
+            "start_date": "2026-12-02",
+            # TODO: real end date
+            "end_date": "2026-12-05",
+            "active": True,
+            "extras": {"house_speaker": "White"},
+        },
+        {
+            "_scraped_name": "2027 Regular Session",
+            "classification": "primary",
+            "identifier": "2027",
+            "name": "2027 Regular Session",
+            # prefiling began 2026-11-01; session convenes 2027-01-05
+            "start_date": "2027-01-05",
+            "end_date": "2027-05-10",
+            "active": False,
             "extras": {"house_speaker": "White"},
         },
     ]
