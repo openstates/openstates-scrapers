@@ -6,7 +6,7 @@ from openstates.scrape import Scraper
 from openstates.scrape import Event
 from utils import LXMLMixin
 
-INTERIMS_URL = "http://www.wvlegislature.gov/committees/Interims/interims.cfm"
+INTERIMS_URL = "https://www.wvlegislature.gov/committees/Interims/interims.cfm"
 
 
 class WVEventScraper(Scraper, LXMLMixin):
@@ -19,8 +19,8 @@ class WVEventScraper(Scraper, LXMLMixin):
 
     def scrape(self):
         com_urls = [
-            ("Senate", "http://www.wvlegislature.gov/committees/senate/main.cfm"),
-            ("House", "http://www.wvlegislature.gov/committees/House/main.cfm"),
+            ("Senate", "https://www.wvlegislature.gov/committees/senate/main.cfm"),
+            ("House", "https://www.wvlegislature.gov/committees/House/main.cfm"),
             ("Interim", INTERIMS_URL),
         ]
         for chamber, url in com_urls:
