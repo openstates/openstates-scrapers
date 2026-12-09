@@ -87,7 +87,7 @@ class Washington(State):
             "name": "2027-2028 Regular Session",
             "start_date": "2027-01-11",
             "end_date": "2028-04-26",
-            "active": False,
+            "active": True,
         },
     ]
     ignored_scraped_sessions = [
