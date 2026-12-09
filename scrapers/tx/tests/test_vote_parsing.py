@@ -1,4 +1,5 @@
 import collections
+import datetime
 import os
 
 import unittest
@@ -186,3 +187,38 @@ class TestMotionText(unittest.TestCase):
             ("passage", ["passage"]),
         )
         self.assertEqual(verified.result, "fail")
+
+
+class TestJournalDateRange(unittest.TestCase):
+    def test_future_session_has_no_range(self):
+        # 90R marked active for pre-filing in Dec 2026, convenes Jan 2027
+        today = datetime.datetime(2026, 12, 8, 15, 30)
+        self.assertIsNone(votes.get_journal_date_range("2027-01-12", today))
+
+    def test_current_session_runs_through_today(self):
+        today = datetime.datetime(2027, 3, 1, 15, 30)
+        self.assertEqual(
+            votes.get_journal_date_range("2027-01-12", today),
+            (datetime.datetime(2027, 1, 12), datetime.datetime(2027, 3, 1)),
+        )
+
+    def test_session_starting_today(self):
+        today = datetime.datetime(2027, 1, 12, 8, 0)
+        self.assertEqual(
+            votes.get_journal_date_range("2027-01-12", today),
+            (datetime.datetime(2027, 1, 12), datetime.datetime(2027, 1, 12)),
+        )
+
+    def test_prior_year_session_runs_through_dec_31(self):
+        today = datetime.datetime(2026, 12, 8)
+        self.assertEqual(
+            votes.get_journal_date_range("2025-08-15", today),
+            (datetime.datetime(2025, 8, 15), datetime.datetime(2025, 12, 31)),
+        )
+
+    def test_unknown_start_date_uses_jan_1(self):
+        today = datetime.datetime(2026, 12, 8, 15, 30)
+        self.assertEqual(
+            votes.get_journal_date_range(None, today),
+            (datetime.datetime(2026, 1, 1), datetime.datetime(2026, 12, 8)),
+        )
