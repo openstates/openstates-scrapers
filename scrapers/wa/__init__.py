@@ -78,7 +78,7 @@ class Washington(State):
             "name": "2025-2026 Regular Session",
             "start_date": "2025-01-13",
             "end_date": "2026-03-06",
-            "active": True,
+            "active": False,
         },
         {
             "_scraped_name": "2027-28",
