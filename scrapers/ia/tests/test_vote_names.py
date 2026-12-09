@@ -1,6 +1,8 @@
 import unittest
 
-from ..votes import IAVoteScraper, classify_motion
+import lxml.html
+
+from ..votes import IAVoteScraper, classify_motion, selected_journal_session
 
 
 class TestClassifyMotion(unittest.TestCase):
@@ -50,3 +52,31 @@ class TestSplitNames(unittest.TestCase):
         self.assertEqual(self.split("Wills,"), ["Wills"])
         self.assertEqual(self.split("Presiding"), [])
         self.assertEqual(self.split("Wulf    Young     Speaker"), ["Wulf", "Young"])
+
+
+def journals_page(ga, session):
+    # Trimmed from legis.iowa.gov/legislation/journals/senate
+    return lxml.html.fromstring(
+        f"""<html><body>
+        <ul><li class=" selected"><a href="/legislation">Legislation</a></li></ul>
+        <ul class="ga">
+          <li class="selected nocsscolor" data-ga="{ga}" data-session="{session}">
+            <span>General Assembly: {ga} Session: {session}</span>
+          </li>
+        </ul>
+        </body></html>"""
+    )
+
+
+class TestSelectedJournalSession(unittest.TestCase):
+    def test_returns_rendered_ga_and_session(self):
+        self.assertEqual(selected_journal_session(journals_page(91, 1)), ("91", "1"))
+
+    def test_unconvened_ga_falls_back_to_latest(self):
+        # ?ga=92&session=1 in Dec 2026 renders GA 91 session 2
+        served = selected_journal_session(journals_page(91, 2))
+        self.assertNotEqual(served, ("92", "1"))
+
+    def test_missing_selector(self):
+        doc = lxml.html.fromstring("<html><body><p>nope</p></body></html>")
+        self.assertEqual(selected_journal_session(doc), (None, None))

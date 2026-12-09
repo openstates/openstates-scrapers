@@ -16,3 +16,21 @@ class IAScraper(Scraper):
 
     def should_cache_response(self, response):
         return super().should_cache_response(response) and not is_bot_check(response)
+
+    def get_session_id(self, session):
+        # https://www.legis.iowa.gov/legislation/BillBook
+        # select[@name="gaList"]
+        for i in self.jurisdiction.legislative_sessions:
+            if i["identifier"] == session:
+                if "extras" in i and "ordinal" in i["extras"]:
+                    return i["extras"]["ordinal"]
+
+        return {
+            "2011-2012": "84",
+            "2013-2014": "85",
+            "2015-2016": "86",
+            "2017-2018": "87",
+            "2019-2020": "88",
+            "2021-2022": "89",
+            "2023-2024": "90",
+        }[session]
