@@ -216,17 +216,26 @@ class WABillScraper(Scraper, LXMLMixin):
                 )
 
     def get_prefiles(self, chamber, session, year):
+        # The prefiled.aspx page is now rendered client-side, so use the API.
+        # GetPreFiledLegislationInfo takes no year and returns whatever is
+        # currently prefiled, so keep only bills from this session's biennium.
         try:
-            url = "http://apps.leg.wa.gov/billinfo/prefiled.aspx?year={}".format(year)
-            page = self.lxmlize(url)
+            url = "%s/GetPreFiledLegislationInfo" % self._base_url
+            page = lxml.etree.fromstring(self.get(url).content)
 
-            bill_rows = page.xpath(
-                '//table[@id="ctl00_ContentPlaceHolder1_gvPrefiled"]/tr'
-            )
-            for row in bill_rows[1:]:
-                if row.xpath("td[1]/a"):
-                    bill_id = row.xpath("td[1]/a/text()")[0]
-                    self._bill_id_list.append(bill_id)
+            for leg_info in xpath(page, "//wa:LegislationInfo"):
+                if xpath(leg_info, "string(wa:Biennium)") != self.biennium:
+                    continue
+                # Skip gubernatorial appointments
+                if xpath(leg_info, "number(wa:BillNumber)") >= 9000:
+                    continue
+
+                bill_id = xpath(leg_info, "string(wa:BillId)")
+                bill_id_norm = self.norm_bill_id_re.findall(bill_id)
+                if not bill_id_norm:
+                    self.warning("illegal prefiled bill_id %s" % bill_id)
+                    continue
+                self._bill_id_list.append(bill_id_norm[0])
         except (scrapelib.HTTPError, Exception) as e:
             self.warning(
                 "Unable to scrape prefiled bills for session {}, error {}".format(
@@ -241,8 +250,8 @@ class WABillScraper(Scraper, LXMLMixin):
 
         year = int(session[0:4])
 
-        self._bill_id_list = self.get_prefiles(chamber, session, year)
         self.biennium = "%s-%s" % (session[0:4], session[7:9])
+        self._bill_id_list = self.get_prefiles(chamber, session, year)
 
         for chamber in chambers:
             self.scrape_chamber(chamber, session)
