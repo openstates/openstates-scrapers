@@ -3,23 +3,24 @@ from datetime import datetime, time, timezone, timedelta
 import re
 import collections
 import lxml.etree
+import lxml.html
 
 from openstates.utils import convert_pdf
 from openstates.scrape import VoteEvent
 from openstates.exceptions import EmptyScrape
 from .utils import IAScraper
 
-# https://www.legis.iowa.gov/legislation/findLegislation/allbills?ga=91
-SITE_IDS = {
-    "2025-2026": "91",
-    "2023-2024": "90",
-    "2021-2022": "89",
-    "2019-2020": "88",
-    "2017-2018": "87",
-    "2015-2016": "86",
-    "2013-2014": "85",
-    "2011-2012": "84",
-}
+
+def selected_journal_session(doc):
+    """Return the (GA, session) the journals page actually rendered.
+
+    Asking for a GA the site doesn't have journals for yet (e.g. during
+    prefiling, before it convenes) silently serves the latest GA instead.
+    """
+    selected = doc.xpath('//li[contains(@class, "selected")][@data-ga]')
+    if not selected:
+        return None, None
+    return selected[0].get("data-ga"), selected[0].get("data-session")
 
 
 def classify_motion(motion):
@@ -58,7 +59,7 @@ class IAVoteScraper(IAScraper):
     def scrape_chamber(self, chamber, session):
         # Each PDF index page contains just one year, not a whole session
         # Therefore, we need to iterate over both years in the session
-        session_id = SITE_IDS[session]
+        session_id = self.get_session_id(session)
         for sub_session in [1, 2]:
             url = "https://www.legis.iowa.gov/legislation/journals/{}".format(
                 "house" if chamber == "lower" else "senate"
@@ -67,6 +68,13 @@ class IAVoteScraper(IAScraper):
             html = self.get(url, params=params).content
 
             doc = lxml.html.fromstring(html)
+            served = selected_journal_session(doc)
+            if served != (str(session_id), str(sub_session)):
+                self.warning(
+                    f"Journals page returned GA {served[0]} session {served[1]} "
+                    f"when GA {session_id} session {sub_session} was requested; skipping."
+                )
+                continue
             doc.make_links_absolute(url)
             urls = [x for x in doc.xpath("//a[@href]/@href") if x.endswith(".pdf")][
                 ::-1
