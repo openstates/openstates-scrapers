@@ -1,7 +1,12 @@
+import logging
+
+import requests
 from openstates.scrape import State
 from .bills import CTBillScraper
 from .events import CTEventScraper
 from .votes import CTVoteScraper
+
+logger = logging.getLogger(__name__)
 
 settings = {"SCRAPELIB_RPM": 20}
 
@@ -160,12 +165,28 @@ class Connecticut(State):
     def get_session_list(self):
         from utils.lxmlize import url_xpath
 
-        return set(
-            [
-                x.strip()
-                for x in url_xpath(
-                    "https://search.cga.state.ct.us/r/basic/Fbuttons.asp",
-                    "//select[@name='which_year']/option/text()",
-                )
-            ]
-        )
+        try:
+            return set(
+                [
+                    x.strip()
+                    for x in url_xpath(
+                        "https://search.cga.state.ct.us/r/basic/Fbuttons.asp",
+                        "//select[@name='which_year']/option/text()",
+                    )
+                ]
+            )
+        except (requests.exceptions.RequestException, OSError) as e:
+            # This legacy host is only used to cross-check our session metadata,
+            # none of the CT scrapers fetch data from it (they use cga.ct.gov
+            # and ftp.cga.ct.gov). When it is down (e.g. HTTP 503), fall back to
+            # the sessions we already know about rather than failing every run.
+            logger.warning(
+                "Could not fetch CT session list, using known sessions instead: %s", e
+            )
+            return self.known_session_names()
+
+    def known_session_names(self):
+        return {
+            session.get("_scraped_name", session["identifier"])
+            for session in self.legislative_sessions
+        }
