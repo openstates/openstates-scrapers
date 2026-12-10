@@ -39,7 +39,7 @@ classifiers = {
 
 def _classify_action(action):
     if not action:
-        return None
+        return (None, None)
 
     ctty = None
 
@@ -66,14 +66,19 @@ class MDBillScraper(Scraper):
     def scrape_bill_actions(self, bill, page):
         chamber_map = {"Senate": "upper", "House": "lower", "Post Passage": "executive"}
         for row in page.xpath('//table[@id="detailsHistory"]/tbody/tr'):
-            # actions have something in the first column
+            # action rows have the chamber in the first column; the action
+            # text lives in the "Action" column (td[3]). Rows without a chamber
+            # hold supporting links (e.g. bill text) in td[3] instead.
             potential_chamber = row.xpath("td[1]/text()")
-            if len(potential_chamber) > 0:
+            if len(potential_chamber) > 0 and potential_chamber[0].strip():
                 chamber = chamber_map[potential_chamber[0].strip()]
                 action_date = row.xpath("td[2]/text()")[0].strip()
                 # self._TZ.localize(
                 action_date = datetime.datetime.strptime(action_date, "%m/%d/%Y")
-                action_text = row.xpath("td[4]/text()")[0].strip()
+                action_text = row.xpath("td[3]")[0].text_content().strip()
+                # skip rows that carry no action description (fails validation)
+                if not action_text:
+                    continue
                 atype, committee = _classify_action(action_text)
                 action = bill.add_action(
                     action_text,
@@ -83,8 +88,8 @@ class MDBillScraper(Scraper):
                 )
                 if committee:
                     action.add_related_entity(committee, "organization")
-            elif row.xpath("td[4]/a"):
-                link = row.xpath("td[4]/a")[0]
+            elif row.xpath("td[3]/a"):
+                link = row.xpath("td[3]/a")[0]
                 link_text = link.text_content().strip()
                 if link_text.startswith("Text"):
                     link_text = link_text.replace("Text - ", "")
