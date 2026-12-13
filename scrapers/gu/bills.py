@@ -73,6 +73,8 @@ class GUBillScraper(Scraper):
         ):
             v_url = row.xpath("@href")[0]
             v_title = row.text_content().strip()
+            if not v_title:
+                continue
             bill.add_version_link(
                 v_title, v_url, media_type="application/pdf", on_duplicate="ignore"
             )
