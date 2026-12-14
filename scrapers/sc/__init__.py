@@ -78,7 +78,7 @@ class SouthCarolina(State):
             "name": "2025-2026 Regular Session",
             "start_date": "2025-01-14",
             "end_date": "2026-11-08",
-            "active": True,
+            "active": False,
         },
         {
             "_scraped_name": "127 - (2027-2028)",
@@ -87,7 +87,7 @@ class SouthCarolina(State):
             "name": "2027-2028 Regular Session",
             "start_date": "2027-01-12",
             "end_date": "2027-05-13",
-            "active": False,
+            "active": True,
         },
     ]
     ignored_scraped_sessions = [

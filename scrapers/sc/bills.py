@@ -642,5 +642,5 @@ class SCBillScraper(Scraper):
             for s in self.jurisdiction.legislative_sessions
             if s["identifier"] == session
         )
-        for chamber in [chamber] if chamber else ["upper", "lower"]:
+        for chamber in [chamber] if chamber else ["lower", "upper"]:
             yield from self.scrape_chamber(session, session_code, chamber)
