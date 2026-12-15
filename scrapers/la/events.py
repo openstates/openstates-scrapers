@@ -4,6 +4,7 @@ import datetime
 import dateutil.parser
 import lxml.html
 from openstates.scrape import Scraper, Event
+from openstates.exceptions import EmptyScrape
 from utils import LXMLMixin
 
 
@@ -11,7 +12,11 @@ class LAEventScraper(Scraper, LXMLMixin):
     _tz = pytz.timezone("America/Chicago")
 
     def scrape(self, chamber=None):
-        yield from self.scrape_house_weekly_schedule()
+        event_count = 0
+
+        for event in self.scrape_house_weekly_schedule():
+            event_count += 1
+            yield event
 
         url = "https://www.legis.la.gov/legis/ByCmte.aspx"
 
@@ -20,7 +25,15 @@ class LAEventScraper(Scraper, LXMLMixin):
         page.make_links_absolute(url)
 
         for link in page.xpath("//a[contains(@href, 'Agenda.aspx')]"):
-            yield from self.scrape_meeting(link.attrib["href"])
+            for event in self.scrape_meeting(link.attrib["href"]):
+                event_count += 1
+                yield event
+
+        # Between sessions there can be weeks with no posted meetings at all.
+        # Report that as an empty scrape rather than letting the framework
+        # fail the run with "no objects returned".
+        if event_count == 0:
+            raise EmptyScrape
 
     def scrape_bills(self, line):
         ret = []
