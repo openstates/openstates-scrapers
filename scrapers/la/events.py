@@ -95,6 +95,31 @@ class LAEventScraper(Scraper, LXMLMixin):
 
         yield event
 
+    def _infer_upcoming_datetime(self, date_str, time_str):
+        """Return a naive datetime for a yearless "Dec 17" / "10:00 AM" pair
+        from the House's upcoming-meetings list.
+
+        The list only shows upcoming meetings, so a date that lands well in
+        the past with the current year belongs to next year (e.g. "Jan 6"
+        scraped in December). The 30-day slack keeps a meeting from earlier
+        today, or one left on a stale page, in the current year. "Now" is
+        taken in Louisiana time, not the server's. Each candidate year is
+        parsed separately so Feb 29 resolves to the next leap year rather
+        than failing in a non-leap current year.
+        """
+        now = datetime.datetime.now(self._tz).replace(tzinfo=None)
+        cutoff = now - datetime.timedelta(days=30)
+        for year in (now.year, now.year + 1):
+            try:
+                when = datetime.datetime.strptime(
+                    f"{date_str} {year} {time_str}", "%b %d %Y %I:%M %p"
+                )
+            except ValueError:
+                continue
+            if when >= cutoff:
+                return when
+        return None
+
     def scrape_house_weekly_schedule(self):
         """Scrape the Louisiana House of Representatives' weekly committee
         schedule. The page was redesigned in 2024-2025; it now exposes upcoming
@@ -196,15 +221,11 @@ class LAEventScraper(Scraper, LXMLMixin):
             time_str = "%s %s" % (match.group("time"), match.group("ampm").upper())
             location = match.group("loc").strip()
 
-            year = datetime.datetime.now().year
-            try:
-                when = datetime.datetime.strptime(
-                    f"{date_str} {year} {time_str}", "%b %d %Y %I:%M %p"
-                )
-            except ValueError as exc:
+            when = self._infer_upcoming_datetime(date_str, time_str)
+            if when is None:
                 self.warning(
-                    "Could not parse '%s %s' for %s: %s"
-                    % (date_str, time_str, committee_name, exc)
+                    "Could not parse '%s %s' for %s"
+                    % (date_str, time_str, committee_name)
                 )
                 continue
 
