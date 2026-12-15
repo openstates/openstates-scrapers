@@ -276,10 +276,15 @@ class LAEventScraper(Scraper, LXMLMixin):
             agenda_url = agenda_links[0].get("href")
 
             # Expected format: "Dec 17, 10:00 AM, HCR-1" where the location is
-            # optional. Some entries may use " @ " between date and time in
-            # legacy rows (kept for compatibility).
+            # optional. The parser for the old table layout skipped entries
+            # containing "@" as having no time; what those entries looked like
+            # is not recorded. The skip is kept, but logged so the format can
+            # be checked if it turns up on the new page.
             if "@" in datetime_text:
-                # No parseable time component; skip rather than guess.
+                self.info(
+                    "Skipping %s: entry %r has no parseable time"
+                    % (committee_name, datetime_text)
+                )
                 continue
 
             # Date, time, then optional location (which may itself contain
@@ -339,7 +344,10 @@ class LAEventScraper(Scraper, LXMLMixin):
             event = Event(
                 name=description,
                 start_date=start,
-                location_name=location or "See agenda",
+                # The schema requires a non-empty location; "See Agenda" is the
+                # placeholder used across these scrapers. Every House event
+                # here has an agenda PDF, so it is accurate.
+                location_name=location or "See Agenda",
             )
             event.add_source(url)
             event.add_participant(committee_name, type="committee", note="host")
