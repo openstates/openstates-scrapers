@@ -13,11 +13,12 @@ class LAEventScraper(Scraper, LXMLMixin):
 
     def scrape(self, chamber=None):
         event_count = 0
+        # Meetings already scraped from ByCmte, so the House schedule does not
+        # yield a second copy of the same meeting under a different name.
+        seen = set()
 
-        for event in self.scrape_house_weekly_schedule():
-            event_count += 1
-            yield event
-
+        # ByCmte goes first: its agenda pages carry bill-level agenda items,
+        # so it is the better copy when a meeting appears in both sources.
         url = "https://www.legis.la.gov/legis/ByCmte.aspx"
 
         page = self.get(url).text
@@ -26,14 +27,29 @@ class LAEventScraper(Scraper, LXMLMixin):
 
         for link in page.xpath("//a[contains(@href, 'Agenda.aspx')]"):
             for event in self.scrape_meeting(link.attrib["href"]):
+                host = event.participants[0]["name"]
+                start = event.start_date.date() if event.all_day else event.start_date
+                seen.add(self._meeting_key(host, start))
                 event_count += 1
                 yield event
+
+        for event in self.scrape_house_weekly_schedule(seen):
+            event_count += 1
+            yield event
 
         # Between sessions there can be weeks with no posted meetings at all.
         # Report that as an empty scrape rather than letting the framework
         # fail the run with "no objects returned".
         if event_count == 0:
             raise EmptyScrape
+
+    @staticmethod
+    def _meeting_key(committee_name, start):
+        """Key for matching one meeting across sources: the committee name,
+        normalised for case, whitespace and curly apostrophes, plus a start
+        datetime (or a date, for all-day meetings)."""
+        name = " ".join(committee_name.replace("’", "'").lower().split())
+        return (name, start)
 
     def scrape_bills(self, line):
         ret = []
@@ -133,7 +149,7 @@ class LAEventScraper(Scraper, LXMLMixin):
                 return when
         return None
 
-    def scrape_house_weekly_schedule(self):
+    def scrape_house_weekly_schedule(self, seen=frozenset()):
         """Scrape the Louisiana House of Representatives' weekly committee
         schedule. The page was redesigned in 2024-2025; it now exposes upcoming
         meetings as rows inside the ``#schedule-upcoming`` section using
@@ -242,11 +258,24 @@ class LAEventScraper(Scraper, LXMLMixin):
                 )
                 continue
 
+            start = self._tz.localize(when)
+            # ``seen`` holds meetings already scraped from ByCmte, keyed by
+            # start datetime, or by date when ByCmte lists it as all-day.
+            if (
+                self._meeting_key(committee_name, start) in seen
+                or self._meeting_key(committee_name, start.date()) in seen
+            ):
+                self.info(
+                    "Skipping %s on %s: already scraped from ByCmte"
+                    % (committee_name, start)
+                )
+                continue
+
             description = "Committee Meeting: {}".format(committee_name)
 
             event = Event(
                 name=description,
-                start_date=self._tz.localize(when),
+                start_date=start,
                 location_name=location or "See agenda",
             )
             event.add_source(url)
