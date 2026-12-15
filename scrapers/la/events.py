@@ -65,18 +65,6 @@ class LAEventScraper(Scraper, LXMLMixin):
         # when = self._tz.localize(when)
 
         description = "Meeting on %s of the %s" % (date, title)
-        chambers = {
-            "house": "lower",
-            "senate": "upper",
-            "joint": "legislature",
-            "louisiana": "legislature",
-        }
-
-        for chamber_ in chambers:
-            if chamber_ in title.lower():
-                break
-        else:
-            return
 
         event = Event(
             name=description,
@@ -108,67 +96,109 @@ class LAEventScraper(Scraper, LXMLMixin):
         yield event
 
     def scrape_house_weekly_schedule(self):
+        """Scrape the Louisiana House of Representatives' weekly committee
+        schedule. The page was redesigned in 2024-2025; it now exposes upcoming
+        meetings as rows inside the ``#schedule-upcoming`` section using
+        ASP.NET ListView-generated spans whose IDs look like
+        ``body_ListView3_UpcomingCommitteeNameLabel_<n>`` and
+        ``body_ListView3_UpcomingDateTimeLabel_<n>``. The datetime label has
+        the form ``"Dec 17, 10:00 AM, HCR-1"`` (date, time, location) but
+        location may be omitted. An optional PDF agenda link is rendered as
+        ``<a aria-label="Agenda PDF">``.
+        """
         url = "https://house.louisiana.gov/H_Sched/Hse_MeetingSchedule.aspx"
         page = self.lxmlize(url)
 
-        meeting_rows = page.xpath('//table[@id = "table229"]/tr')
+        # Each upcoming meeting lives in a row keyed off the committee-name span.
+        name_spans = page.xpath(
+            "//span[starts-with(@id, 'body_ListView3_') and "
+            "contains(@id, 'CommitteeNameLabel_')]"
+        )
 
-        valid_meetings = [
-            row
-            for row in meeting_rows
-            if row.xpath("./td[1]")[0].text_content().replace("\xa0", "")
-            and row.xpath('./td/a/img[contains(@src, "PDF-AGENDA.png")]')
-            and "Not Meeting" not in row.xpath("./td[2]")[0].text_content()
-        ]
+        if not name_spans:
+            self.warning(
+                "No upcoming House committee meetings found on %s" % url
+            )
+            return
 
-        for meeting in valid_meetings:
-            try:
-                guid = meeting.xpath(
-                    './td/a[descendant::img[contains(@src,"PDF-AGENDA.png")]]/@href'
-                )[0]
-                # self.logger.debug(guid)
-                self.warning("logger.debug" + guid)
-            except KeyError:
-                continue  # Sometimes we have a dead link. This is only on
-                # dead entries.
+        for name_span in name_spans:
+            # Derive the matching DateTimeLabel span ID from the name span's ID
+            # so we stay robust to prefix changes (e.g. ListView3 -> ListView4).
+            name_id = name_span.get("id", "")
+            dt_id = name_id.replace("CommitteeNameLabel_", "DateTimeLabel_")
+            dt_spans = page.xpath(f"//span[@id='{dt_id}']")
+            if not dt_spans:
+                self.warning(
+                    "Missing datetime span for committee row %s" % name_id
+                )
+                continue
 
-            committee_name = meeting.xpath("./td[1]/text()")[0].strip()
-            meeting_string = meeting.xpath("./td[2]")[0].text_content()
+            committee_name = name_span.text_content().strip()
+            datetime_text = dt_spans[0].text_content().strip()
+            if not committee_name or not datetime_text:
+                continue
 
-            if "@" in meeting_string:
-                continue  # Contains no time data.
-            date, time, location = (
-                [s.strip() for s in meeting_string.split(",") if s] + [None] * 3
-            )[:3]
+            # Expected format: "Dec 17, 10:00 AM, HCR-1" where the location is
+            # optional. Some entries may use " @ " between date and time in
+            # legacy rows (kept for compatibility).
+            if "@" in datetime_text:
+                # No parseable time component; skip rather than guess.
+                continue
 
-            # check for time in date because of missing comma
-            time_srch = re.search(r"\d{2}:\d{2} (AM|PM)", date)
-            if time_srch:
-                location = time
-                time = time_srch.group()
-                date = date.replace(time, "")
+            parts = [p.strip() for p in datetime_text.split(",") if p.strip()]
+            if len(parts) < 2:
+                self.warning(
+                    "Unparseable schedule entry %r for %s"
+                    % (datetime_text, committee_name)
+                )
+                continue
 
-            # self.logger.debug(location)
-            self.warning("logger.debug" + location)
+            # The first two comma-separated pieces are always date and time;
+            # anything after is location (which may itself contain commas).
+            date_str, time_str = parts[0], parts[1]
+            location = ", ".join(parts[2:]) if len(parts) > 2 else ""
 
             year = datetime.datetime.now().year
-            datetime_string = " ".join((date, str(year), time))
-            when = datetime.datetime.strptime(datetime_string, "%b %d %Y %I:%M %p")
-            when = self._tz.localize(when)
+            try:
+                when = datetime.datetime.strptime(
+                    f"{date_str} {year} {time_str}", "%b %d %Y %I:%M %p"
+                )
+            except ValueError as exc:
+                self.warning(
+                    "Could not parse '%s %s' for %s: %s"
+                    % (date_str, time_str, committee_name, exc)
+                )
+                continue
 
             description = "Committee Meeting: {}".format(committee_name)
-            # self.logger.debug(description)
-            self.warning("logger.debug" + description)
 
             event = Event(
                 name=description,
                 start_date=self._tz.localize(when),
-                location_name=location,
+                location_name=location or "See agenda",
             )
             event.add_source(url)
-            event.add_participant(committee_name, type="committee", note="host")
-            event.add_document(
-                note="Agenda", url=guid, text="agenda", media_type="application/pdf"
+            event.add_participant(
+                committee_name, type="committee", note="host"
             )
+
+            # The agenda PDF lives in an <a aria-label="Agenda PDF"> inside the
+            # same row as the committee name. Walk up to the enclosing row and
+            # search within it.
+            row = name_span
+            for _ in range(6):
+                if row.getparent() is None:
+                    break
+                row = row.getparent()
+                agenda_links = row.xpath(
+                    ".//a[@aria-label='Agenda PDF' and @href]"
+                )
+                if agenda_links:
+                    event.add_document(
+                        note="Agenda",
+                        url=agenda_links[0].get("href"),
+                        media_type="application/pdf",
+                    )
+                    break
 
             yield event
