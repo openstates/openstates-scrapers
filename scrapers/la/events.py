@@ -184,21 +184,28 @@ class LAEventScraper(Scraper, LXMLMixin):
             event.add_source(url)
             event.add_participant(committee_name, type="committee", note="host")
 
-            # The agenda PDF lives in an <a aria-label="Agenda PDF"> inside the
-            # same row as the committee name. Walk up to the enclosing row and
-            # search within it.
-            row = name_span
-            for _ in range(6):
-                if row.getparent() is None:
-                    break
-                row = row.getparent()
-                agenda_links = row.xpath(".//a[@aria-label='Agenda PDF' and @href]")
+            # The agenda PDF, when posted, is an <a aria-label="Agenda PDF">
+            # inside this meeting's own wrapper (div.border-bottom). Search only
+            # within that wrapper: searching any higher reaches the container
+            # that holds every meeting and would attach another meeting's agenda.
+            meeting_rows = name_span.xpath(
+                "./ancestor::div[contains(concat(' ', normalize-space(@class), ' '),"
+                " ' border-bottom ')][1]"
+            )
+            if meeting_rows:
+                agenda_links = meeting_rows[0].xpath(
+                    ".//a[@aria-label='Agenda PDF' and @href]"
+                )
                 if agenda_links:
                     event.add_document(
                         note="Agenda",
                         url=agenda_links[0].get("href"),
                         media_type="application/pdf",
                     )
-                    break
+            else:
+                self.warning(
+                    "Could not find meeting row for %s; skipping agenda lookup"
+                    % committee_name
+                )
 
             yield event
