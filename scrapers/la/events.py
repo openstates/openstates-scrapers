@@ -116,9 +116,7 @@ class LAEventScraper(Scraper, LXMLMixin):
         )
 
         if not name_spans:
-            self.warning(
-                "No upcoming House committee meetings found on %s" % url
-            )
+            self.warning("No upcoming House committee meetings found on %s" % url)
             return
 
         for name_span in name_spans:
@@ -128,9 +126,7 @@ class LAEventScraper(Scraper, LXMLMixin):
             dt_id = name_id.replace("CommitteeNameLabel_", "DateTimeLabel_")
             dt_spans = page.xpath(f"//span[@id='{dt_id}']")
             if not dt_spans:
-                self.warning(
-                    "Missing datetime span for committee row %s" % name_id
-                )
+                self.warning("Missing datetime span for committee row %s" % name_id)
                 continue
 
             committee_name = name_span.text_content().strip()
@@ -178,9 +174,7 @@ class LAEventScraper(Scraper, LXMLMixin):
                 location_name=location or "See agenda",
             )
             event.add_source(url)
-            event.add_participant(
-                committee_name, type="committee", note="host"
-            )
+            event.add_participant(committee_name, type="committee", note="host")
 
             # The agenda PDF lives in an <a aria-label="Agenda PDF"> inside the
             # same row as the committee name. Walk up to the enclosing row and
@@ -190,9 +184,7 @@ class LAEventScraper(Scraper, LXMLMixin):
                 if row.getparent() is None:
                     break
                 row = row.getparent()
-                agenda_links = row.xpath(
-                    ".//a[@aria-label='Agenda PDF' and @href]"
-                )
+                agenda_links = row.xpath(".//a[@aria-label='Agenda PDF' and @href]")
                 if agenda_links:
                     event.add_document(
                         note="Agenda",
