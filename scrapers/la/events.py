@@ -141,18 +141,26 @@ class LAEventScraper(Scraper, LXMLMixin):
                 # No parseable time component; skip rather than guess.
                 continue
 
-            parts = [p.strip() for p in datetime_text.split(",") if p.strip()]
-            if len(parts) < 2:
+            # Date, time, then optional location (which may itself contain
+            # commas). The comma between date and time is sometimes missing,
+            # e.g. "Dec 17 10:00 AM, HCR-1", so match on the time pattern
+            # rather than splitting on commas.
+            match = re.match(
+                r"(?P<date>[A-Za-z]{3}\w* \d{1,2}),?\s*"
+                r"(?P<time>\d{1,2}:\d{2})\s*(?P<ampm>[AP]M)\s*,?\s*(?P<loc>.*)$",
+                datetime_text,
+                re.IGNORECASE,
+            )
+            if not match:
                 self.warning(
                     "Unparseable schedule entry %r for %s"
                     % (datetime_text, committee_name)
                 )
                 continue
 
-            # The first two comma-separated pieces are always date and time;
-            # anything after is location (which may itself contain commas).
-            date_str, time_str = parts[0], parts[1]
-            location = ", ".join(parts[2:]) if len(parts) > 2 else ""
+            date_str = match.group("date")
+            time_str = "%s %s" % (match.group("time"), match.group("ampm").upper())
+            location = match.group("loc").strip()
 
             year = datetime.datetime.now().year
             try:
