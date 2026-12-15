@@ -134,6 +134,40 @@ class LAEventScraper(Scraper, LXMLMixin):
             if not committee_name or not datetime_text:
                 continue
 
+            # Skip rows carrying a notice in the row's error label (e.g. a
+            # cancellation). It is empty for meetings that are going ahead.
+            error_id = name_id.replace("CommitteeNameLabel_", "ErrorLabel_")
+            error_text = " ".join(
+                s.text_content().strip()
+                for s in page.xpath(f"//span[@id='{error_id}']")
+            ).strip()
+            if error_text:
+                self.info(
+                    "Skipping %s (%s): %s" % (committee_name, datetime_text, error_text)
+                )
+                continue
+
+            # Only keep meetings with a posted agenda PDF, as the scraper did
+            # before the page redesign: an agenda means the meeting has been
+            # formally noticed, while rows without one are still tentative.
+            # The link is an <a aria-label="Agenda PDF"> inside this meeting's
+            # own wrapper (div.border-bottom). Search only within that wrapper:
+            # searching any higher reaches the container that holds every
+            # meeting and would find another meeting's agenda.
+            meeting_rows = name_span.xpath(
+                "./ancestor::div[contains(concat(' ', normalize-space(@class), ' '),"
+                " ' border-bottom ')][1]"
+            )
+            if not meeting_rows:
+                self.warning("Could not find meeting row for %s" % committee_name)
+                continue
+            agenda_links = meeting_rows[0].xpath(
+                ".//a[@aria-label='Agenda PDF' and @href]"
+            )
+            if not agenda_links:
+                continue  # no agenda posted yet
+            agenda_url = agenda_links[0].get("href")
+
             # Expected format: "Dec 17, 10:00 AM, HCR-1" where the location is
             # optional. Some entries may use " @ " between date and time in
             # legacy rows (kept for compatibility).
@@ -184,28 +218,8 @@ class LAEventScraper(Scraper, LXMLMixin):
             event.add_source(url)
             event.add_participant(committee_name, type="committee", note="host")
 
-            # The agenda PDF, when posted, is an <a aria-label="Agenda PDF">
-            # inside this meeting's own wrapper (div.border-bottom). Search only
-            # within that wrapper: searching any higher reaches the container
-            # that holds every meeting and would attach another meeting's agenda.
-            meeting_rows = name_span.xpath(
-                "./ancestor::div[contains(concat(' ', normalize-space(@class), ' '),"
-                " ' border-bottom ')][1]"
+            event.add_document(
+                note="Agenda", url=agenda_url, media_type="application/pdf"
             )
-            if meeting_rows:
-                agenda_links = meeting_rows[0].xpath(
-                    ".//a[@aria-label='Agenda PDF' and @href]"
-                )
-                if agenda_links:
-                    event.add_document(
-                        note="Agenda",
-                        url=agenda_links[0].get("href"),
-                        media_type="application/pdf",
-                    )
-            else:
-                self.warning(
-                    "Could not find meeting row for %s; skipping agenda lookup"
-                    % committee_name
-                )
 
             yield event
