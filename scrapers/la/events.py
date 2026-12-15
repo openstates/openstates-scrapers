@@ -13,12 +13,15 @@ class LAEventScraper(Scraper, LXMLMixin):
 
     def scrape(self, chamber=None):
         event_count = 0
-        # Meetings already scraped from ByCmte, so the House schedule does not
-        # yield a second copy of the same meeting under a different name.
-        seen = set()
+        # Meetings scraped from ByCmte, keyed for matching against the House
+        # schedule, so a meeting listed on both pages yields a single event.
+        seen = {}
+        bycmte_events = []
 
-        # ByCmte goes first: its agenda pages carry bill-level agenda items,
-        # so it is the better copy when a meeting appears in both sources.
+        # ByCmte is the primary copy: during session its agenda pages carry
+        # bill-level agenda items. Its events are held back until the House
+        # schedule has been read, because a matching House row adds its
+        # agenda PDF to the ByCmte event (ByCmte events often have none).
         url = "https://www.legis.la.gov/legis/ByCmte.aspx"
 
         page = self.get(url).text
@@ -29,11 +32,14 @@ class LAEventScraper(Scraper, LXMLMixin):
             for event in self.scrape_meeting(link.attrib["href"]):
                 host = event.participants[0]["name"]
                 start = event.start_date.date() if event.all_day else event.start_date
-                seen.add(self._meeting_key(host, start))
-                event_count += 1
-                yield event
+                seen[self._meeting_key(host, start)] = event
+                bycmte_events.append(event)
 
         for event in self.scrape_house_weekly_schedule(seen):
+            event_count += 1
+            yield event
+
+        for event in bycmte_events:
             event_count += 1
             yield event
 
@@ -149,7 +155,7 @@ class LAEventScraper(Scraper, LXMLMixin):
                 return when
         return None
 
-    def scrape_house_weekly_schedule(self, seen=frozenset()):
+    def scrape_house_weekly_schedule(self, seen=None):
         """Scrape the Louisiana House of Representatives' weekly committee
         schedule. The page was redesigned in 2024-2025; it now exposes upcoming
         meetings as rows inside the ``#schedule-upcoming`` section using
@@ -161,9 +167,11 @@ class LAEventScraper(Scraper, LXMLMixin):
         location may be omitted. An optional PDF agenda link is rendered as
         ``<a aria-label="Agenda PDF">``.
 
-        ``seen`` holds meeting keys already scraped from ByCmte; matching rows
-        are skipped.
+        ``seen`` maps meeting keys (see ``_meeting_key``) to events already
+        scraped from ByCmte. A matching row produces no event of its own; its
+        agenda PDF is added to the ByCmte event instead.
         """
+        seen = seen or {}
         url = "https://house.louisiana.gov/H_Sched/Hse_MeetingSchedule.aspx"
         page = self.lxmlize(url)
 
@@ -272,14 +280,24 @@ class LAEventScraper(Scraper, LXMLMixin):
                 continue
 
             start = self._tz.localize(when)
-            # ``seen`` holds meetings already scraped from ByCmte, keyed by
-            # start datetime, or by date when ByCmte lists it as all-day.
-            if (
-                self._meeting_key(committee_name, start) in seen
-                or self._meeting_key(committee_name, start.date()) in seen
-            ):
+            # ``seen`` maps meetings already scraped from ByCmte, keyed by
+            # start datetime or by date when ByCmte lists it as all-day, to
+            # their events. Don't produce a second copy; instead add the House
+            # agenda PDF to the ByCmte event, which may not have one.
+            existing = seen.get(self._meeting_key(committee_name, start)) or seen.get(
+                self._meeting_key(committee_name, start.date())
+            )
+            if existing is not None:
+                if not any(
+                    link["url"] == agenda_url
+                    for doc in existing.documents
+                    for link in doc["links"]
+                ):
+                    existing.add_document(
+                        note="Agenda", url=agenda_url, media_type="application/pdf"
+                    )
                 self.info(
-                    "Skipping %s on %s: already scraped from ByCmte"
+                    "Merged House agenda for %s on %s into the ByCmte event"
                     % (committee_name, start)
                 )
                 continue
