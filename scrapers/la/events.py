@@ -4,7 +4,7 @@ import datetime
 import dateutil.parser
 import lxml.html
 from openstates.scrape import Scraper, Event
-from openstates.exceptions import EmptyScrape
+from openstates.exceptions import EmptyScrape, ScrapeError
 from utils import LXMLMixin
 
 
@@ -155,27 +155,40 @@ class LAEventScraper(Scraper, LXMLMixin):
         meetings as rows inside the ``#schedule-upcoming`` section using
         ASP.NET ListView-generated spans whose IDs look like
         ``body_ListView3_UpcomingCommitteeNameLabel_<n>`` and
-        ``body_ListView3_UpcomingDateTimeLabel_<n>``. The datetime label has
+        ``body_ListView3_UpcomingDateTimeLabel_<n>`` (the ``ListView3`` part
+        is ASP.NET numbering and is not relied on). The datetime label has
         the form ``"Dec 17, 10:00 AM, HCR-1"`` (date, time, location) but
         location may be omitted. An optional PDF agenda link is rendered as
         ``<a aria-label="Agenda PDF">``.
+
+        ``seen`` holds meeting keys already scraped from ByCmte; matching rows
+        are skipped.
         """
         url = "https://house.louisiana.gov/H_Sched/Hse_MeetingSchedule.aspx"
         page = self.lxmlize(url)
 
-        # Each upcoming meeting lives in a row keyed off the committee-name span.
-        name_spans = page.xpath(
-            "//span[starts-with(@id, 'body_ListView3_') and "
-            "contains(@id, 'CommitteeNameLabel_')]"
+        # A missing section means the page layout changed: fail loudly rather
+        # than report an empty week.
+        sections = page.xpath("//section[@id='schedule-upcoming']")
+        if not sections:
+            raise ScrapeError(
+                "Upcoming meetings section not found on %s; page layout changed?" % url
+            )
+
+        # Each upcoming meeting is keyed off its committee-name span. Match on
+        # the meaningful part of the ID, not the ListView number, which
+        # ASP.NET can renumber.
+        name_spans = sections[0].xpath(
+            ".//span[contains(@id, 'UpcomingCommitteeNameLabel_')]"
         )
 
         if not name_spans:
-            self.warning("No upcoming House committee meetings found on %s" % url)
+            self.info("No upcoming House committee meetings listed on %s" % url)
             return
 
         for name_span in name_spans:
-            # Derive the matching DateTimeLabel span ID from the name span's ID
-            # so we stay robust to prefix changes (e.g. ListView3 -> ListView4).
+            # The row's other spans share the name span's ID apart from the
+            # label name, so derive their IDs from it.
             name_id = name_span.get("id", "")
             dt_id = name_id.replace("CommitteeNameLabel_", "DateTimeLabel_")
             dt_spans = page.xpath(f"//span[@id='{dt_id}']")
