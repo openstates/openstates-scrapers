@@ -362,6 +362,7 @@ class MSBillScraper(Scraper):
         "Failed to Concur": ("Failed To Concur", False),
         "Passed As Amended": ("Passage as Amended", True),
         "Adopted As Amended": ("Passage as Amended", True),
+        "Amendment Failed": ("Amendment", False),
         "Appointment Confirmed": ("Appointment Confirmation", True),
         "Appointment Not Confirmed": ("Appointment Confirmation", False),
         "Committee Substitute Adopted": ("Adopt Committee Substitute", True),
