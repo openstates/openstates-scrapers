@@ -3,6 +3,7 @@ import pytz
 import datetime
 import dateutil.parser
 import lxml.html
+import scrapelib
 from openstates.scrape import Scraper, Event
 from openstates.exceptions import EmptyScrape, ScrapeError
 from utils import LXMLMixin
@@ -68,14 +69,35 @@ class LAEventScraper(Scraper, LXMLMixin):
                 ret.append(blob)
         return ret
 
+    @staticmethod
+    def _first_text(page, xpath):
+        """First non-blank text node matching ``xpath``, stripped, or None."""
+        for text in page.xpath(xpath):
+            if text.strip():
+                return text.strip()
+        return None
+
     def scrape_meeting(self, url):
-        page = self.get(url).text
+        # One broken or unreachable agenda page must not fail the whole run:
+        # warn and skip it instead.
+        try:
+            page = self.get(url).text
+        except scrapelib.HTTPError as exc:
+            self.warning("Skipping agenda page %s: %s" % (url, exc))
+            return
         page = lxml.html.fromstring(page)
         page.make_links_absolute(url)
-        title = page.xpath("//a[@id='linkTitle']//text()")[0]
-        date = page.xpath("//span[@id='lDate']/text()")[0]
-        time = page.xpath("//span[@id='lTime']/text()")[0]
-        location = page.xpath("//span[@id='lLocation']/text()")[0]
+        title = self._first_text(page, "//a[@id='linkTitle']//text()")
+        date = self._first_text(page, "//span[@id='lDate']/text()")
+        if not title or not date:
+            self.warning("Skipping agenda page %s: no committee title or date" % url)
+            return
+        # A missing time is treated like "TBA" below; a missing location gets
+        # the placeholder used across these scrapers.
+        time = self._first_text(page, "//span[@id='lTime']/text()") or ""
+        location = (
+            self._first_text(page, "//span[@id='lLocation']/text()") or "See Agenda"
+        )
 
         substs = {"AM": ["A.M.", "a.m."], "PM": ["P.M.", "p.m.", "Noon"]}
 
@@ -90,12 +112,19 @@ class LAEventScraper(Scraper, LXMLMixin):
         # manual fix for https://www.legis.la.gov/legis/Agenda.aspx?m=24770
         time = re.sub(r"^130  PM", "1:30 PM", time)
 
-        if re.search("UPON ADJ|TBA", " ".join(time.split()).upper()):
-            all_day = True
-            when = datetime.datetime.strptime(date, "%B %d, %Y")
-        else:
-            all_day = False
-            when = dateutil.parser.parse(f"{date} {time}".strip())
+        try:
+            if not time or re.search("UPON ADJ|TBA", " ".join(time.split()).upper()):
+                all_day = True
+                when = datetime.datetime.strptime(date, "%B %d, %Y")
+            else:
+                all_day = False
+                when = dateutil.parser.parse(f"{date} {time}".strip())
+        except (ValueError, OverflowError) as exc:
+            self.warning(
+                "Skipping agenda page %s: can't parse %r %r: %s"
+                % (url, date, time, exc)
+            )
+            return
 
         # when = self._tz.localize(when)
 
@@ -112,7 +141,10 @@ class LAEventScraper(Scraper, LXMLMixin):
         event.add_participant(title, note="host", type="committee")
 
         trs = iter(page.xpath("//tr[@valign='top']"))
-        next(trs)
+        # Skip the header row. The default matters: a bare next() on a page
+        # with no rows raises StopIteration, which inside a generator becomes
+        # a RuntimeError that fails the run.
+        next(trs, None)
 
         for tr in trs:
             try:
