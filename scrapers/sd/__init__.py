@@ -197,7 +197,7 @@ class SouthDakota(State):
             "name": "2026 Regular Session",
             "start_date": "2026-01-14",
             "end_date": "2026-03-31",
-            "active": True,
+            "active": False,
         },
         {
             "_scraped_name": "2027",
@@ -205,7 +205,7 @@ class SouthDakota(State):
             "name": "2027 Regular Session",
             "start_date": "2027-01-12",
             "end_date": "2027-03-31",
-            "active": False,
+            "active": True,
         },
     ]
     ignored_scraped_sessions = []
