@@ -246,6 +246,7 @@ class NHBillScraper(Scraper):
                     note=f"Amendment: {version_text}",
                     url=f"https://gc.nh.gov/bill_status/legacy/bs2016/{version_url}",
                     media_type="application/pdf",
+                    classification="amendment",
                 )
             elif "v=HP" in version_url or "v=SP" in version_url:
                 # This is the House Passed or Senate Passed version
