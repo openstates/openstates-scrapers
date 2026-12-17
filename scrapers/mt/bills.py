@@ -56,22 +56,31 @@ class MTBillScraper(Scraper):
         response = self.get(url).json()
 
         for legislator in response:
+            # The API now nests term-specific fields (chamber, party, district,
+            # start/end dates, position) inside a "legislativeTerms" array, with
+            # one entry per legislative term. Select the term that matches the
+            # session we are scraping, falling back to the most recent term.
+            term = self._select_legislative_term(legislator)
+
+            party = term.get("politicalParty") if term else None
+            district = term.get("district") if term else None
+
             self.legislators.append(
                 {
                     "id": legislator["id"],
                     "first_name": legislator["firstName"],
                     "last_name": legislator["lastName"],
                     "middle_name": legislator["middleName"],
-                    "start_date": legislator["startDate"],
-                    "end_date": legislator["endDate"],
+                    "start_date": term.get("startDate") if term else None,
+                    "end_date": term.get("endDate") if term else None,
                     "chamber": "upper"
-                    if legislator["chamber"] == "SENATE"
+                    if (term and term.get("chamber") == "SENATE")
                     else "lower",
-                    "party": legislator["politicalParty"]["name"],
-                    "district": legislator["district"]["number"],
+                    "party": party["name"] if party else None,
+                    "district": district["number"] if district else None,
                     "email": legislator["emailAddress"],
-                    "legislative_position": legislator["position"]
-                    if legislator["position"]
+                    "legislative_position": term.get("position")
+                    if term and term.get("position")
                     else None,
                 }
             )
@@ -90,6 +99,37 @@ class MTBillScraper(Scraper):
             )
 
             self.legislators_by_id[str(legislator["id"])] = display_name
+
+    def _select_legislative_term(self, legislator: dict) -> dict:
+        """
+        Pick the legislative term that matches the session being scraped.
+
+        The MT API returns a "legislativeTerms" array per legislator, each tied
+        to a "legislature" (identified by id/ordinals). Prefer the term whose
+        legislature matches the current session; otherwise fall back to the term
+        with the latest start date, or an empty dict if none exist.
+        """
+        terms = legislator.get("legislativeTerms") or []
+        if not terms:
+            return {}
+
+        # The API does not guarantee term ordering, so each preference is
+        # evaluated in its own full pass. Matching on legislature id is the most
+        # reliable, so it takes precedence over matching on the ordinal.
+        if self.new_api_session_identifier is not None:
+            for term in terms:
+                legislature = term.get("legislature") or {}
+                if legislature.get("id") == self.new_api_session_identifier:
+                    return term
+
+        if self.session_ord is not None:
+            for term in terms:
+                legislature = term.get("legislature") or {}
+                if str(legislature.get("ordinals")) == str(self.session_ord):
+                    return term
+
+        # Fall back to the most recent term by start date.
+        return max(terms, key=lambda t: t.get("startDate") or "")
 
     def scrape_requesting_agencies(self):
         self.requesting_agencies = []
