@@ -113,17 +113,20 @@ class MTBillScraper(Scraper):
         if not terms:
             return {}
 
-        # Prefer a term matching the session's legislature id or ordinal.
-        for term in terms:
-            legislature = term.get("legislature") or {}
-            if self.new_api_session_identifier is not None and (
-                legislature.get("id") == self.new_api_session_identifier
-            ):
-                return term
-            if self.session_ord is not None and (
-                str(legislature.get("ordinals")) == str(self.session_ord)
-            ):
-                return term
+        # The API does not guarantee term ordering, so each preference is
+        # evaluated in its own full pass. Matching on legislature id is the most
+        # reliable, so it takes precedence over matching on the ordinal.
+        if self.new_api_session_identifier is not None:
+            for term in terms:
+                legislature = term.get("legislature") or {}
+                if legislature.get("id") == self.new_api_session_identifier:
+                    return term
+
+        if self.session_ord is not None:
+            for term in terms:
+                legislature = term.get("legislature") or {}
+                if str(legislature.get("ordinals")) == str(self.session_ord):
+                    return term
 
         # Fall back to the most recent term by start date.
         return max(terms, key=lambda t: t.get("startDate") or "")
