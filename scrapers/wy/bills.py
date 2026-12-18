@@ -463,10 +463,8 @@ class WYBillScraper(Scraper, LXMLMixin):
         for name in self._split_voter_names(vote_json["conflictVotes"]):
             v.vote(option="other", voter=name)
 
-        source_url = "https://lso.wyoleg.gov/Legislation/{}/{}".format(
-            session, vote_json["billNumber"]
-        )
-        v.add_source(source_url)
+        # the bill page lists its roll calls; lso.wyoleg.gov no longer resolves
+        v.add_source(bill.sources[0]["url"])
 
         yield v
 
