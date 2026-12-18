@@ -103,10 +103,14 @@ class SDBillScraper(Scraper, LXMLMixin):
                 # first and last name are available, but UniqueName is the old link text
                 # could change later?
 
+                # SponsorType distinguishes "prime" sponsors ("P") from
+                # additional/co-sponsors ("C")
+                is_primary = sponsor.get("SponsorType") == "P"
+
                 bill.add_sponsorship(
                     member["UniqueName"],
-                    classification="primary",
-                    primary=True,
+                    classification="primary" if is_primary else "cosponsor",
+                    primary=is_primary,
                     entity_type=sponsor_type,
                     chamber=_CHAMBER_MAP.get(sponsor["MemberType"], None),
                 )
