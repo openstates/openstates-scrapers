@@ -249,7 +249,7 @@ class HIBillScraper(Scraper):
                 v_no = v.get("no", "")
                 vote.set_count("yes", yays)
                 vote.set_count("no", nays)
-                vote.set_count("not voting", excused)
+                vote.set_count("excused", excused)
                 vote.dedupe_key = f"{index}#{bill_id}#{date}#{string[:300]}"
                 for voter in split_specific_votes(v_yes):
                     voter = self.clean_voter_name(voter)
@@ -262,7 +262,7 @@ class HIBillScraper(Scraper):
                     vote.no(voter)
                 for voter in split_specific_votes(v["excused"]):
                     voter = self.clean_voter_name(voter)
-                    vote.vote("not voting", voter)
+                    vote.vote("excused", voter)
                 fill_implied_yeas(vote, members, yays)
 
                 yield vote
