@@ -399,7 +399,13 @@ class MaybeVote(BaseVote):
             res = re.match(self.votes_pattern, el.text)
             if not res:
                 break
-            votes[res.groups()[0].lower()].extend(names(el))
+            option = res.groups()[0].lower()
+            # "Absent, Excused —" (House) and "Absent-excused:" (Senate) name
+            # members on excused leave; a bare "Absent —" does not
+            label = re.split(r"[\u2014:]", el.text, maxsplit=1)[0]
+            if option == "absent" and "excused" in label.lower():
+                option = "excused"
+            votes[option].extend(names(el))
             el = next_tag(el)
         return votes
 
@@ -754,6 +760,7 @@ def record_votes_with_yeas(root, session, chamber, claimed_paragraphs, speaker=N
         v.set_count("not voting", mv.present or 0)
 
         v.set_count("absent", len(mv.votes["absent"]))
+        v.set_count("excused", len(mv.votes["excused"]))
 
         for each in mv.votes["yeas"]:
             each = clean_vote_name(each, speaker)
@@ -767,6 +774,9 @@ def record_votes_with_yeas(root, session, chamber, claimed_paragraphs, speaker=N
         for each in mv.votes["absent"]:
             each = clean_vote_name(each, speaker)
             v.vote("absent", each)
+        for each in mv.votes["excused"]:
+            each = clean_vote_name(each, speaker)
+            v.vote("excused", each)
 
         yield v
 
