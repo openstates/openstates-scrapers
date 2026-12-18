@@ -288,6 +288,9 @@ class OHBillScraper(Scraper):
                 voter_full_name = self.legislators[voter]
                 vote.vote("no", voter_full_name)
 
+            vote.add_source(
+                f"https://www.legislature.ohio.gov/legislation/{session}/{api_bill['number']}/votes"
+            )
             vote.add_source(actions_api_url)
 
             yield vote
