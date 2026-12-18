@@ -516,16 +516,18 @@ class MTBillScraper(Scraper):
         yield from self.scrape_votes_page(
             f"https://api.legmt.gov/bills/v1/votes/findByBillId?billId={bill_id}",
             bill,
+            bill_id,
         )
 
     def scrape_committee_votes(self, bill: Bill, bill_id: str):
         yield from self.scrape_votes_page(
             f"https://api.legmt.gov/committees/v1/executiveActions/findByBillId?billId={bill_id}",
             bill,
+            bill_id,
         )
 
     # this scrapes both regular and committee votes, which have slightly different json
-    def scrape_votes_page(self, vote_url: str, bill: Bill):
+    def scrape_votes_page(self, vote_url: str, bill: Bill, bill_id: str):
         try:
             page = self.get(vote_url).json()
         except scrapelib.HTTPError:
@@ -664,7 +666,12 @@ class MTBillScraper(Scraper):
 
             for count_key in counts.keys():
                 vote.set_count(count_key.lower(), counts[count_key])
-            vote.add_source(bill.sources[0]["url"])
+            # the Vote History app matches voteId against floor vote and
+            # executive action (committee vote) ids alike
+            vote.add_source(
+                f"https://votes.legmt.gov/#/vote-history/{bill_id}"
+                f"?voteId={row['id']}&autoScroll=false"
+            )
 
             for v in row["legislatorVotes"]:
                 leg_id = (
