@@ -151,10 +151,10 @@ class ALBillScraper(Scraper):
             self.scrape_versions(bill, row)
             yield from self.scrape_rest(bill, row)
 
-            bill.add_source("https://alaleg.gov/legislation?session=current")
             # AL removed instrumentUrl from API as of 1/20/25
-            # if row["instrumentUrl"]:
-            #     bill.add_source(row["instrumentUrl"])
+            bill.add_source(
+                f"https://alaleg.gov/legislation/{bill_id}-{row['sessionAbbreviation']}"
+            )
 
             # some subjects are super long & more like abstracts, but it looks like whatever is before a comma or
             # semicolon is a clear enough subject. Adds the full given Subject as an Abstract & splits to add that
@@ -442,7 +442,10 @@ class ALBillScraper(Scraper):
         # Pass in AL is "i am passing on voting" not "i want the bill to pass"
         vote.set_count("not voting", roll["passes"])
 
-        vote.add_source("https://alaleg.gov/legislation?session=current")
+        vote.add_source(
+            f"https://alaleg.gov/legislation/{bill.identifier}-{session_abbr}"
+            f"/{action_row['body']}-R{action_row['rollCallNbr']}"
+        )
 
         for row in roll["votes"]:
             member_name = (row.get("member") or {}).get("fullName")
