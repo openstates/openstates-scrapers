@@ -425,7 +425,7 @@ class NHBillScraper(Scraper):
                 # Add the modern bill info page as a source and scrape sponsors
                 # from it. The RSS/web branch previously did not scrape sponsors
                 # at all.
-                self.add_source(bills[lsr], version_id)
+                self.add_source(bills[lsr], lsr, session)
                 try:
                     bill_page = self.get_bill_page(version_id)
                     self.scrape_sponsors_from_bill_page(bills[lsr], bill_page)
@@ -577,7 +577,7 @@ class NHBillScraper(Scraper):
                     # page is currently the only reliable sponsor source.
                     if lsr in self.versions_by_lsr:
                         version_id = self.versions_by_lsr[lsr]
-                        self.add_source(self.bills[lsr], version_id)
+                        self.add_source(self.bills[lsr], lsr, session)
                         bill_page = self.get_bill_page(version_id)
                         self.scrape_versions_from_web_2026(self.bills[lsr], bill_page)
                         self.scrape_sponsors_from_bill_page(self.bills[lsr], bill_page)
@@ -589,8 +589,8 @@ class NHBillScraper(Scraper):
                         version_id = self.scrape_versions_from_docket(
                             self.bills[lsr], lsr, session
                         )
+                        self.add_source(self.bills[lsr], lsr, session)
                         if version_id:
-                            self.add_source(self.bills[lsr], version_id)
                             bill_page = self.get_bill_page(version_id)
                             self.scrape_sponsors_from_bill_page(
                                 self.bills[lsr], bill_page
@@ -598,9 +598,6 @@ class NHBillScraper(Scraper):
                         else:
                             self.warning(
                                 f"Missing version_id for {bill_id}, can't build bill page"
-                            )
-                            self.bills[lsr].add_source(
-                                "https://gc.nh.gov/bill_Status/advanced.aspx"
                             )
 
             if not self.bills:
@@ -737,9 +734,12 @@ class NHBillScraper(Scraper):
             verify=False,
         ).content.decode("utf-8")
 
-    def add_source(self, bill: Bill, id: str):
-        bill_url = f"https://gc.nh.gov/bill_Status/billinfo.aspx?id={id}&inflect=2"
-        bill.add_source(bill_url)
+    def add_source(self, bill: Bill, lsr: str, session: str):
+        # billinfo.aspx?id= renders an error page; the legacy status page works
+        bill.add_source(
+            "https://gc.nh.gov/bill_status/legacy/bs2016/"
+            f"bill_status.aspx?lsr={lsr}&sy={session}&sortoption=&txtsessionyear={session}"
+        )
 
     def scrape_version_ids(self):
 
@@ -821,11 +821,8 @@ class NHBillScraper(Scraper):
 
             # billinfo.aspx drops sponsors who have since left; this page keeps them
             self.scrape_sponsors_from_legacy_page(bill, lsr, session, page)
-            version_id = self.scrape_versions_from_docket(bill, lsr, session)
-            if version_id:
-                self.add_source(bill, version_id)
-            else:
-                bill.add_source(url)
+            self.scrape_versions_from_docket(bill, lsr, session)
+            bill.add_source(url)
 
     def scrape_votes_from_legacy_pages(self, session):
         for lsr, bill in self.bills.items():
@@ -879,7 +876,7 @@ class NHBillScraper(Scraper):
         votes = {}
         other_counts = defaultdict(int)
         last_line = []
-        vote_url = f"https://gc.nh.gov/dynamicdatadump/RollCallSummary.txt?x={self.cachebreaker}"
+        lsrs = {bill.identifier: lsr for lsr, bill in self.bills.items()}
 
         # legislators.txt omits some members (current and past),
         # so their roll call rows would be dropped. This page names every
@@ -944,7 +941,12 @@ class NHBillScraper(Scraper):
                 )
                 vote.set_count("yes", yeas)
                 vote.set_count("no", nays)
-                vote.add_source(vote_url)
+                lsr = lsrs[bill_id]
+                vote.add_source(
+                    "https://gc.nh.gov/bill_status/legacy/bs2016/Roll_calls/"
+                    f"billstatus_rcdetails.aspx?vs={vote_num}&sy={session_yr}"
+                    f"&lb={body}&lsr={lsr}&txtsessionyear={session_yr}"
+                )
                 vote.dedupe_key = session_yr + body + vote_num  # unique ID for vote
                 votes[body + vote_num] = vote
 
