@@ -1,5 +1,7 @@
 import unittest
+from unittest import mock
 
+from .. import votes
 from ..votes import IAVoteScraper, classify_motion
 
 
@@ -50,3 +52,34 @@ class TestSplitNames(unittest.TestCase):
         self.assertEqual(self.split("Wills,"), ["Wills"])
         self.assertEqual(self.split("Presiding"), [])
         self.assertEqual(self.split("Wulf    Young     Speaker"), ["Wulf", "Young"])
+
+
+class TestJournalPageSource(unittest.TestCase):
+    journal = (
+        "   Senator Reichman moved that the bill be read the last time.\n"
+        "\f1046                    JOURNAL OF THE SENATE                     1st Day\n"
+        "\n"
+        '   On the question "Shall the bill pass?" (H.F. 2801), the vote was:\n'
+        "Yeas, 2:\n"
+        "\n"
+        "Alons            Bousselot\n"
+        "\f1st Day                  FRIDAY, OCTOBER 2, 2026                  1047\n"
+        "\n"
+        "Nays, 1:\n"
+        "\n"
+        "Bennett\n"
+        "\n"
+        "  The bill, having received a constitutional majority, was declared to\n"
+        "have passed the Senate and the title was agreed to.\n"
+    )
+
+    def test_source_links_to_page_where_vote_starts(self):
+        url = "https://www.legis.iowa.gov/docs/publications/SJNL/20261002_SJNL.pdf"
+        scraper = IAVoteScraper.__new__(IAVoteScraper)
+        scraper.urlretrieve = mock.Mock(return_value=("journal.pdf", None))
+        scraper.logger = mock.Mock()
+        with mock.patch.object(
+            votes, "convert_pdf", return_value=self.journal.encode("utf-8")
+        ):
+            (vote,) = scraper.scrape_journal(url, "upper", "2025-2026", None)
+        self.assertEqual(vote.sources[0]["url"], url + "#page=2")
