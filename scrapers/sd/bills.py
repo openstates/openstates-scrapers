@@ -405,6 +405,9 @@ class SDBillScraper(Scraper, LXMLMixin):
             # differentiate nearly identical votes
             vote.dedupe_key = url
 
+            vote.add_source(
+                f"https://sdlegislature.gov/Session/Vote/{url.rsplit('/', 1)[1]}"
+            )
             vote.add_source(url)
             vote.set_count("yes", yes_count)
             vote.set_count("no", no_count)
