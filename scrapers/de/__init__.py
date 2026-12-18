@@ -110,7 +110,7 @@ class Delaware(State):
             "name": "153rd General Assembly (2025-2026)",
             "start_date": "2025-01-14",
             "end_date": "2026-06-30",
-            "active": True,
+            "active": False,
         },
         {
             "_scraped_name": "2026 - 2028 (GA 154)",
@@ -118,7 +118,7 @@ class Delaware(State):
             "name": "154th General Assembly (2027-2028)",
             "start_date": "2027-01-12",
             "end_date": "2028-06-30",
-            "active": False,
+            "active": True,
         },
     ]
     ignored_scraped_sessions = [
