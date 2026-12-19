@@ -334,7 +334,13 @@ class SenateJournal(PdfPage):
         for name in nay_voters:
             vote_event.no(name)
 
-        vote_event.add_source(self.source.url)
+        session_number = re.match(r"\d+", self.session).group()
+        vote_event.add_source(
+            f"https://malegislature.gov/RollCall/{session_number}/"
+            f"SenateRollCall{match.group('votenumber')}.pdf",
+            note="Vote record pdf",
+        )
+        vote_event.add_source(self.source.url, note="Senate journal pdf")
 
         return vote_event
 
