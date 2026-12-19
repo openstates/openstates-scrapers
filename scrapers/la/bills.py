@@ -244,7 +244,7 @@ class LABillScraper(Scraper, LXMLMixin):
                 continue
 
             if line in ("YEAS", "NAYS", "ABSENT"):
-                vote_type = {"YEAS": "yes", "NAYS": "no", "ABSENT": "other"}[line]
+                vote_type = {"YEAS": "yes", "NAYS": "no", "ABSENT": "absent"}[line]
             elif line in ("Total", "--"):
                 vote_type = None
             elif vote_type:
@@ -253,15 +253,15 @@ class LABillScraper(Scraper, LXMLMixin):
                     d["yes"].append(line)
                 elif vote_type == "no":
                     d["no"].append(line)
-                elif vote_type == "other":
-                    d["other"].append(line)
+                elif vote_type == "absent":
+                    d["absent"].append(line)
 
         yes_count = len(d["yes"])
         no_count = len(d["no"])
-        other_count = len(d["other"])
+        absent_count = len(d["absent"])
         # The PDFs oddly don't say whether a vote passed or failed.
         # Hopefully passage just requires yes_votes > not_yes_votes
-        if yes_count > (no_count + other_count):
+        if yes_count > (no_count + absent_count):
             passed = True
         else:
             passed = False
@@ -276,7 +276,7 @@ class LABillScraper(Scraper, LXMLMixin):
         )
         vote.set_count("yes", yes_count)
         vote.set_count("no", no_count)
-        vote.set_count("other", other_count)
+        vote.set_count("absent", absent_count)
         for key, values in d.items():
             for item in values:
                 vote.vote(key, item)
