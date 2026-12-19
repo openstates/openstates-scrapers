@@ -51,13 +51,13 @@ class AZBillScraper(Scraper):
         self.scrape_versions_and_documents(bill, internal_id)
         self.scrape_sponsors(bill, internal_id)
         self.scrape_subjects(bill, internal_id)
-        yield from self.scrape_votes(bill, page)
 
         bill_url = (
             "https://apps.azleg.gov/BillStatus/BillOverview/{}?SessionId={}".format(
                 internal_id, session_id
             )
         )
+        yield from self.scrape_votes(bill, page, bill_url)
         bill.add_source(bill_url)
 
         bill.actions = sorted(bill.actions, key=lambda action: action["date"])
@@ -310,7 +310,7 @@ class AZBillScraper(Scraper):
                 else:
                     return action_map[key]
 
-    def scrape_votes(self, bill, page):
+    def scrape_votes(self, bill, page, bill_url):
         base_url = "https://apps.azleg.gov/api/BillStatusFloorAction"
         for header in page["FloorHeaders"]:
             params = {
@@ -365,6 +365,9 @@ class AZBillScraper(Scraper):
                     start_date=action_date.strftime("%Y-%m-%d"),
                     bill=bill,
                 )
+                # The roll call opens in a pop-up on the bill page and has no
+                # URL of its own, so link the bill page ahead of the API.
+                vote.add_source(bill_url)
                 vote.add_source(resp.url)
                 vote.set_count("yes", ayes)
                 vote.set_count("no", nays)
