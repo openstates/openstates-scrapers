@@ -47,9 +47,30 @@ class TestVoteParsing(unittest.TestCase):
         for v in vote.votes:
             voters[v["option"]].append(v["voter_name"])
         self.assertEqual(voters["not voting"], ["Burrows"])
-        self.assertEqual(voters["absent"], ["Cole", "Collier", "Anchía"])
-        self.assertEqual(counts["absent"], 3)
+        self.assertEqual(voters["excused"], ["Cole", "Collier"])
+        self.assertEqual(voters["absent"], ["Anchía"])
+        self.assertEqual(counts["excused"], 2)
+        self.assertEqual(counts["absent"], 1)
         self.assertEqual(vote.motion_classification, ["passage"])
+
+    def test_senate_absent_excused(self):
+        # trimmed from 89RSJ02-25-F
+        html = lxml.html.fromstring(
+            "<div>"
+            '<div class="textpara">SCR 20 was read.</div><br>'
+            '<div class="textpara">On motion of Senator Zaffirini and by unanimous '
+            "consent, the resolution was considered immediately and was adopted by "
+            "the following vote:  Yeas 30, Nays 0.</div><br>"
+            '<div class="textpara">Absent-excused:  West.</div><br>'
+            '<div class="textpara">GUESTS PRESENTED</div>'
+            "</div>"
+        )
+        (vote,) = votes.record_votes_with_yeas(html, "89R", "upper", set())
+        self.assertEqual(
+            [(v["option"], v["voter_name"]) for v in vote.votes], [("excused", "West")]
+        )
+        counts = {c["option"]: c["value"] for c in vote.counts}
+        self.assertEqual((counts["excused"], counts["absent"]), (1, 0))
 
     def test_failed_of_adoption(self):
         html = lxml.html.fromstring(
