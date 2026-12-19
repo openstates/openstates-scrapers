@@ -2,6 +2,7 @@
 from datetime import datetime, time, timezone, timedelta
 import re
 import collections
+import itertools
 import lxml.etree
 
 from openstates.utils import convert_pdf
@@ -105,6 +106,11 @@ class IAVoteScraper(IAScraper):
 
         lines = all_text.split(b"\n")
         lines = [line.decode("utf-8") for line in lines]
+        # pdftotext starts each new page with a form feed; note each line's
+        # PDF page so a vote's source can link to the page it is on
+        pages = list(
+            itertools.accumulate([line.count("\f") for line in lines], initial=1)
+        )[1:]
         lines = [
             line.strip()
             .replace("–", "-")
@@ -120,7 +126,8 @@ class IAVoteScraper(IAScraper):
         header_journal_re = re.compile(r"\d+\s+JOURNAL OF THE \w+\s+\d+\w{2} Day")
         bill_re = re.compile(r"\(\s*([A-Z\.]+\s\d+)\s*\)")
         merged = []
-        for line in lines:
+        merged_pages = []
+        for line, page in zip(lines, pages):
             if (
                 line == ""
                 or header_date_re.match(line)
@@ -132,7 +139,15 @@ class IAVoteScraper(IAScraper):
                 merged[-1] += " " + line
             else:
                 merged.append(line)
-        lines = iter(merged)
+                merged_pages.append(page)
+        current_page = [1]
+
+        def track_pages():
+            for line, page in zip(merged, merged_pages):
+                current_page[0] = page
+                yield line
+
+        lines = track_pages()
 
         # bill_id -> motion -> count
         motions_per_bill = collections.defaultdict(collections.Counter)
@@ -147,6 +162,7 @@ class IAVoteScraper(IAScraper):
             # these conditions match.
             if not line.startswith("On the question") or "shall" not in line.lower():
                 continue
+            vote_page = current_page[0]
 
             # Get the bill_id
             bill_id = None
@@ -236,7 +252,7 @@ class IAVoteScraper(IAScraper):
                 for voter in votes[f"{vtype}_votes"]:
                     vote.vote(vtype, voter)
 
-            vote.add_source(url)
+            vote.add_source(f"{url}#page={vote_page}")
             yield vote
 
     def parse_votes(self, lines):
