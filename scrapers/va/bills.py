@@ -416,20 +416,22 @@ class VaBillScraper(Scraper):
                 else:
                     v.result = "fail"
 
-                # Vote detail urls like vote-details/{identifier}/{session}/{batch number}
-                # https://lis.virginia.gov/vote-details/HB88/20251/H1003V0001
-                # or
-                # vote-details/{identifier}/{session}/{vote ID}
-                # https://lis.virginia.gov/vote-details/HB1549/20251/SV565
-                if "BatchNumber" in row:
-                    vote_identifier_url_part = row["BatchNumber"]
+                # The site links each roll call as
+                # vote-details/{identifier}/{session}/{VoteNumber}, e.g.
+                # https://lis.virginia.gov/vote-details/HB246/20261/H08001V2611397
+                # BatchNumber is null on current LIS data, and a page without a
+                # vote number shows the bill's first roll call instead.
+                vote_number = row.get("VoteNumber") or row.get("BatchNumber")
+                if vote_number:
+                    v.add_source(
+                        f"https://lis.virginia.gov/vote-details/"
+                        f"{bill.identifier}/{self.session_code}/{vote_number}"
+                    )
                 else:
-                    vote_identifier_url_part = row["VoteID"]
-                v.add_source(
-                    f"https://lis.virginia.gov/vote-details/"
-                    f"{bill.identifier}/"
-                    f"{self.session_code}/{vote_identifier_url_part}"
-                )
+                    v.add_source(
+                        f"https://lis.virginia.gov/bill-details/"
+                        f"{self.session_code}/{bill.identifier}"
+                    )
                 vote_ids_processed.add(row["VoteID"])
                 yield v
             else:
