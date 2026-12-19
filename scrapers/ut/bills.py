@@ -1,5 +1,6 @@
 import os
 import re
+import time
 import datetime
 from dateutil import parser
 
@@ -42,6 +43,9 @@ headers = {
 class UTBillScraper(Scraper, LXMLMixin):
     categorizer = Categorizer()
     _TZ = pytz.timezone("America/Denver")
+    # le.utah.gov IT: DynaBill vote pages allow 6 requests per minute.
+    vote_page_interval = 10
+    last_vote_page_request = 0.0
 
     def scrape(self, session=None, chamber=None):
         if session in SPECIAL_SLUGS:
@@ -519,11 +523,16 @@ class UTBillScraper(Scraper, LXMLMixin):
         yield vote
 
     def parse_html_vote(self, bill, actor, date, motion, url, uniqid):
+        wait = self.last_vote_page_request + self.vote_page_interval - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
         try:
             page_text = self.get(url, verify=False, headers=headers).text
         except scrapelib.HTTPError:
             self.warning("A vote page not found for bill {}".format(bill.identifier))
             return
+        finally:
+            self.last_vote_page_request = time.monotonic()
         try:
             page = lxml.html.fromstring(page_text)
         except ParserError:
