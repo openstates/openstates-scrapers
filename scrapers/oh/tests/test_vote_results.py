@@ -77,6 +77,17 @@ def test_unknown_result_is_recorded_as_failed_with_warning():
     assert len(warnings) == 1 and "Something New" in warnings[0]
 
 
+def test_vote_source_is_human_votes_page():
+    action = _actions()["Passed"]
+    votes, _ = _votes_for(action)
+    number = action["number"]
+    assert [s["url"] for s in votes[0].sources] == [
+        f"https://www.legislature.ohio.gov/legislation/136/{number}/votes",
+        "https://search-prod.lis.state.oh.us/api/v2/general_assembly_136"
+        f"/legislation/{number}/actions",
+    ]
+
+
 def demo():
     test_carried_motions_are_recorded_as_passed()
     test_failed_vote_is_recorded_as_failed_without_warning()
