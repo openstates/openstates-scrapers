@@ -621,15 +621,22 @@ class MOBillScraper(Scraper, LXMLMixin):
             filename, _ = self.urlretrieve(url)
         except HTTPError:
             self.warning(f"Could not fetch journal {url}")
-            return [], None
+            return [], None, None
         text = convert_pdf(filename, "text").decode("utf-8", "replace")
         os.remove(filename)
+        pages = split_journal_pages(text)
+        # the journal page printed on the PDF's first page, from the first numbered page
+        first_page = next(
+            (num - i for i, (num, _) in enumerate(pages) if num is not None), None
+        )
         # House rolls list the Speaker as "Mr. Speaker"
         speaker = re.search(
             r"\bSpeaker ([A-Z][a-z]+) (?:in the Chair|resumed the Chair)", text
         )
-        return parse_journal_rolls(split_journal_pages(text)), (
-            speaker.group(1) if speaker else None
+        return (
+            parse_journal_rolls(pages),
+            speaker.group(1) if speaker else None,
+            first_page,
         )
 
     @lru_cache(maxsize=None)
@@ -682,7 +689,13 @@ class MOBillScraper(Scraper, LXMLMixin):
             self._roll_stats["no journal"] += 1
             return
 
-        rolls, speaker = self._journal_rolls(url)
+        rolls, speaker, first_page = self._journal_rolls(url)
+        # link the PDF page the action cites, e.g. journal page 2624 is PDF page 4
+        # of a journal starting at page 2621
+        if first_page is not None and start >= first_page:
+            vote.add_source(f"{url}#page={start - first_page + 1}")
+        else:
+            vote.add_source(url)
         counts = {c["option"]: c["value"] for c in vote.counts}
         # combined bills are cited as e.g. "HCS HBs 1663, 1607 & 1973"
         prefix, number = bill.identifier.split()
@@ -715,7 +728,6 @@ class MOBillScraper(Scraper, LXMLMixin):
                 if name == "Mr. Speaker" and speaker:
                     name = speaker
                 vote.vote(option, name)
-            vote.add_source(url)
             status = "full roll"
             break
         self._roll_stats[status] += 1
