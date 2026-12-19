@@ -1,4 +1,5 @@
-from openstates.scrape import VoteEvent
+import lxml.html
+from openstates.scrape import Bill, VoteEvent
 
 from ..bills import HIBillScraper, fill_implied_yeas, split_specific_votes
 from ..utils import get_members
@@ -29,6 +30,33 @@ def test_house_floor_action():
     assert split_specific_votes(v["yes_resv"]) == ["Matsumoto", "Shimizu"]
     assert split_specific_votes(v["no"]) == ["Garcia", "Kong", "Muraoka"]
     assert split_specific_votes(v["excused"]) == ["Pierick", "Ward"]
+
+
+def test_excused_members_are_excused():
+    html = lxml.html.fromstring(
+        "<table><tr><th>Date</th></tr><tr><td>03/04/2025</td><td>H</td><td>"
+        "Passed Third Reading with Representative(s) Matsumoto voting aye with "
+        "reservations; Representative(s) Garcia voting no (1) and "
+        "Representative(s) Pierick, Ward excused (2).</td></tr></table>"
+    )
+    scraper = HIBillScraper.__new__(HIBillScraper)
+    scraper.members = {}
+    scraper.short_ids = {}
+    bill = Bill("HB 1187", legislative_session="2025", title="x", chamber="lower")
+    (vote,) = scraper.parse_bill_actions_table(
+        bill, html, "HB1187", "2025", "https://capitol.hawaii.gov", "lower"
+    )
+    assert {c["option"]: c["value"] for c in vote.counts} == {
+        "yes": 48,
+        "no": 1,
+        "excused": 2,
+    }
+    assert [(v["option"], v["voter_name"]) for v in vote.votes] == [
+        ("yes", "Matsumoto"),
+        ("no", "Garcia"),
+        ("excused", "Pierick"),
+        ("excused", "Ward"),
+    ]
 
 
 def test_fill_implied_yeas():
