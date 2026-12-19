@@ -670,6 +670,10 @@ class WABillScraper(Scraper, LXMLMixin):
             vote.set_count("yes", yes_count)
             vote.set_count("no", no_count)
             vote.set_count("other", other_count)
+            vote.add_source(
+                "https://app.leg.wa.gov/bi/RollCallsOnABill/RollCall"
+                f"?biennium={self.biennium}&billNumber={bill_num}&initiative=False"
+            )
             vote.add_source(url)
             for sv in xpath(rc, "wa:Votes/wa:Vote"):
                 name = xpath(sv, "string(wa:Name)")
