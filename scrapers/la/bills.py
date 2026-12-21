@@ -309,13 +309,26 @@ class LABillScraper(Scraper, LXMLMixin):
             author_links = sbp("Authors")
         authors = [re.sub(r" \(primary\)$", "", x.text) for x in author_links]
 
-        try:
-            digests = sbp("Digests")
-        except IndexError:
-            digests = []
+        # Most digest and text version names come from fixed sets with no
+        # commas, so the menu has them as the subpages do; anything else (e.g.
+        # "Digest of CCRHB1 1 2, Proposed") falls back to the subpage
+        digests = menu_links("Digests")
+        if not digests or not all(
+            re.match(
+                r"(Digest of [A-Z]+\d+ (Original|Engrossed|Reengrossed"
+                r"|Re-Reengrossed|Enrolled|Act ?\d*)"
+                r"|(Resume|Senate Green Sheet) Digest for [A-Z]+\d+"
+                r"|Summary of (Senate|House) Amendments to [A-Z]+\d+"
+                r"|House Committee Redigest of [A-Z]+\d+)( \[\d+\])?$",
+                a.text or "",
+            )
+            for a in digests
+        ):
+            try:
+                digests = sbp("Digests")
+            except IndexError:
+                digests = []
 
-        # Text version names come from a fixed set with no commas, so the
-        # menu has them as the subpage does; anything else falls back to it
         versions = menu_links("Text")
         if not versions or not all(
             re.match(
