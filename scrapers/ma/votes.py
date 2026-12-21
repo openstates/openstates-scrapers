@@ -118,7 +118,7 @@ class SenateJournalMonth(HtmlListPage):
 class SenateJournal(PdfPage):
     motion_and_vote_total = r"((?P<rawmotion>.{900}))\(yeas\s*(?P<firstyeatotal>\d+)\s*(?:-|to)?\s*[Nn]ays?.(?P<firstnaytotal>\d+)\)"
     vote_id = r"\[Yeas\.?.and.Nays\.?.(?:No\.?.)?(?P<votenumber>\d+)\]"
-    vote_section = r"YEAS(?P<yealines>.*?)(?P<secondyeatotal>\d+)\.(?P<extrayealines>.*?)NAYS(?P<naylines>.*?)(?P<secondnaytotal>\d+)(?:(?P<extranaylines>.{0,30}?)ABSENT OR NOT VOTING(?P<nvlines>.*?)(?P<secondnvtotal>\d+))?"
+    vote_section = r"YEAS(?P<yealines>.*?)(?P<secondyeatotal>\d+)\.(?P<extrayealines>.*?)NAYS(?P<naylines>.*?)(?P<secondnaytotal>\d+)\.(?:(?P<extranaylines>.{0,30}?)ABSENT OR NOT VOTING(?P<nvlines>.*?)(?P<secondnvtotal>\d+))?"
 
     motion_and_vote_total_re = re.compile(motion_and_vote_total, re.DOTALL)
     vote_id_re = re.compile(vote_id, re.DOTALL)
@@ -385,11 +385,14 @@ class SenateJournal(PdfPage):
     def find_names(self, text):
         text = [x.strip().rstrip(" -") for x in text.split("\n")]
         text = [x for x in text if x != ""]
-        # ",-" marks page headers like "Brewster,-- land."
+        # A page's margin notes also have commas, but nothing or a dash after
+        # them: "Woburn/Burlington,", "Brewster,-- land."
         names = [
             x
             for x in text
-            if not self.not_name_re.match(x) and "," in x and ",-" not in x
+            if not self.not_name_re.match(x)
+            and re.search(r",\s*\w", x)
+            and ",-" not in x
         ]
 
         return names
