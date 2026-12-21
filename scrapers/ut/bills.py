@@ -547,6 +547,7 @@ class UTBillScraper(Scraper, LXMLMixin):
             page = lxml.html.fromstring(page_text)
         except ParserError:
             self.logger.warning(f"Could not parse HTML vote page {url}")
+            return
 
         page.make_links_absolute(url)
         descr = page.xpath("//b")
