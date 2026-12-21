@@ -61,7 +61,8 @@ _categorizer_rules = (
     Rule(r"Prefiled for introduction", "filing"),
     Rule(r"amendment adopted", "amendment-passage"),
     Rule(r"amendment not adopted", "amendment-failure"),
-    Rule(r"third reading, (?P<pass_fail>(passed|failed))", "reading-3"),
+    Rule(r"third reading, passed", ["reading-3", "passage"]),
+    Rule(r"third reading, failed", ["reading-3", "failure"]),
     Rule(r"Read first time", "reading-1"),
     Rule(
         r"first reading, referred to (?P<committees>.+?)( \(Not Officially.*)?\.",
