@@ -513,6 +513,17 @@ class HouseVoteRecordParser:
             )
         return warning
 
+    def classification(self):
+        motion = self.motion.lower()
+        if re.search(r"adoption of .*amendment", motion):
+            return "amendment"
+        if "shall item" in motion:
+            # an item veto, e.g. H. 4240 "Shall item 7004-3036 ... stand"
+            return "veto-override"
+        if "of the chair stand" in motion:
+            return []
+        return "passage"
+
     def createVoteEvent(self):
         vote_passed = self.total_yea > self.total_nay
 
@@ -533,7 +544,7 @@ class HouseVoteRecordParser:
             motion_text=self.motion,
             bill=bill_id,
             result="pass" if vote_passed else "fail",
-            classification="passage",
+            classification=self.classification(),
             bill_chamber=bill_chamber,
         )
 
