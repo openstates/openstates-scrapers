@@ -11,7 +11,7 @@ from openstates.utils import convert_pdf
 import os
 import re
 import pytz
-import scrapelib
+import requests
 import datetime as dt
 from collections import Counter, defaultdict
 
@@ -409,7 +409,7 @@ class SenateJournal(PdfPage):
         """Returns the (bill id, motion) in a roll call PDF's title, or None."""
         try:
             filename, _ = self.scraper.urlretrieve(url)
-        except scrapelib.HTTPError as e:
+        except requests.exceptions.RequestException as e:
             self.logger.warning(f"Could not fetch roll call {url}: {e}")
             return None
         try:
