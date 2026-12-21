@@ -72,8 +72,6 @@ class HouseJournalDirectory(HtmlPage):
 
 
 class SenateJournalDirectory(HtmlListPage):
-    votes_list = []
-
     def __init__(self, source=None, session=None, scraper=None):
         super().__init__(source=source or journal_directory("Senate", session))
         self.session = session
@@ -87,29 +85,22 @@ class SenateJournalDirectory(HtmlListPage):
         for month_link in month_links:
             yield SenateJournalMonth(
                 source=URL(month_link, verify=False),
-                votes_list=self.votes_list,
                 session=self.session,
                 scraper=self.scraper,
             )
 
 
 class SenateJournalMonth(HtmlListPage):
-    def __init__(self, source, votes_list, session=None, scraper=None):
+    def __init__(self, source, session=None, scraper=None):
         super().__init__(source=source)
-        self.votes_list = votes_list
         self.session = session
         self.scraper = scraper
 
     def process_page(self):
         journal_pdf_links = XPath("//tr/td/a/@href", min_items=0).match(self.root)
         for journal_pdf_link in journal_pdf_links:
-            # if journal_pdf_link in (
-            #     "https://malegislature.gov/Journal/Senate/193/806/sj03302023_1100AM.pdf",
-            #     "https://malegislature.gov/Journal/Senate/193/768/sj03232023_0100PM.pdf",
-            # ):
             yield SenateJournal(
                 source=URL(journal_pdf_link, verify=False),
-                votes_list=self.votes_list,
                 session=self.session,
                 scraper=self.scraper,
             )
@@ -157,9 +148,8 @@ class SenateJournal(PdfPage):
     journal_date = None
     vote_date = None
 
-    def __init__(self, source, votes_list, session=None, scraper=None):
+    def __init__(self, source, session=None, scraper=None):
         super().__init__(source=source)
-        self.votes_list = votes_list
         self.session = session
         self.scraper = scraper
 

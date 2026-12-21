@@ -47,7 +47,7 @@ def title(url):
 
 class SenateJournalTest(unittest.TestCase):
     def test_bill_and_motion_per_roll_call(self):
-        page = SenateJournal(source=URL(JOURNAL), votes_list=[], session="194th")
+        page = SenateJournal(source=URL(JOURNAL), session="194th")
         page.text = TEXT
         with mock.patch.object(page, "get_roll_call_title", side_effect=title):
             votes = list(page.process_page())
