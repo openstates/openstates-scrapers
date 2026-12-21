@@ -3,6 +3,7 @@ import re
 import pytz
 import datetime as dt
 from collections import Counter, defaultdict
+from requests.exceptions import RequestException
 from scrapelib import HTTPError
 import lxml.html
 import lxml.etree
@@ -698,7 +699,7 @@ class MOBillScraper(Scraper, LXMLMixin):
         own question ("PREVIOUS QUESTION")."""
         try:
             filename, _ = self.urlretrieve(url)
-        except HTTPError:
+        except RequestException:
             self.warning(f"Could not fetch roll call {url}")
             return None
         text = convert_pdf(filename, "text").decode("utf-8", "replace")
