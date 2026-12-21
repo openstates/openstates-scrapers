@@ -577,10 +577,16 @@ class MOBillScraper(Scraper, LXMLMixin):
                     vote_class = []
                 else:
                     vote_class = "passage"
+                # Passing takes 82 votes (an emergency clause 109), so a
+                # defeated one can still have more ayes than noes
+                passed = (
+                    int(rc_yes or 0) > int(rc_no or 0)
+                    and "Defeated" not in action_title
+                )
                 vote = VoteEvent(
                     chamber=vote_chamber,
                     motion_text=action_title,
-                    result="pass" if int(rc_yes or 0) > int(rc_no or 0) else "fail",
+                    result="pass" if passed else "fail",
                     classification=vote_class,
                     start_date=TIMEZONE.localize(action_date),
                     bill=bill,
