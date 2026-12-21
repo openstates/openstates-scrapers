@@ -19,12 +19,14 @@ def roll_call(number, motion, tally="(yeas 1 - nays 2)", vote_id="No. "):
 
 
 # The House budget, then three amendment roll calls titled with its Senate
-# redraft S.4. The third follows amendment text naming another bill.
+# redraft S.4. The second follows amendment text naming another bill, the third
+# another bill taken up mid-debate.
 TEXT = (
     "The House Bill making appropriations (House, No. 5501),-- was considered.\n"
     + roll_call(1, "adoption of the amendment")
+    + "Mr. Tarr moved to insert “as described in House, No. 4233”.\n"
     + roll_call(2, "adoption of the amendment", tally="(yeas 1 nays 2)")
-    + "Mr. Tarr moved to insert “as described in House, No. 4234”.\n"
+    + "The House Bill (House, No. 4234),-- was read.\n"
     + roll_call(3, "adoption of the amendment", vote_id="")
     + "The bill (Senate, No. 2529),-- was read.\n"
     + roll_call(4, "passing it to be enacted")

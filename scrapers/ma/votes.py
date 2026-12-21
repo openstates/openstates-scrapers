@@ -116,26 +116,26 @@ class SenateJournalMonth(HtmlListPage):
 
 
 class SenateJournal(PdfPage):
-    motion_and_vote_total = r"((?P<rawmotion>.{900}))\(yeas\s*(?P<firstyeatotal>\d+)\s*(?:-|to)?\s*[Nn]ays?.(?P<firstnaytotal>\d+)\)"
+    tally = r"\(yeas\s*(?P<firstyeatotal>\d+)\s*(?:-|to)?\s*[Nn]ays?.(?P<firstnaytotal>\d+)\)"
     vote_id = r"\[Yeas\.?.and.Nays\.?.(?:No\.?.)?(?P<votenumber>\d+)\]"
     vote_section = r"YEAS(?P<yealines>.*?)(?P<secondyeatotal>\d+)\.(?P<extrayealines>.*?)NAYS(?P<naylines>.*?)(?P<secondnaytotal>\d+)\.(?:(?P<extranaylines>.{0,30}?)ABSENT OR NOT VOTING(?P<nvlines>.*?)(?P<secondnvtotal>\d+))?"
 
-    motion_and_vote_total_re = re.compile(motion_and_vote_total, re.DOTALL)
     vote_id_re = re.compile(vote_id, re.DOTALL)
-    vote_section_re = re.compile(vote_section, re.DOTALL)
 
     total_vote_re = re.compile(
-        f"{motion_and_vote_total}.*?{vote_id}.*?{vote_section}", re.DOTALL
+        f"(?P<rawmotion>.*?){tally}.*?{vote_id}.*?{vote_section}", re.DOTALL
     )
 
     not_name_re = re.compile(r"^(\d|UNCORRECTED|Joint Rules|\.)")
 
     # The leading .* skips to the last "question on", so the motion can't
     # start in an earlier vote's text.
-    precise_motion = r".*question on\s+(.+?)\s+was determined"
+    precise_motion = r".*question\s+on\s+(.+?)\s+was\s+determined"
     precise_motion_re = re.compile(precise_motion, re.DOTALL)
 
-    bill_id = r"(House|Senate),\s+No\.\s+(\d+)"
+    # The matter being considered is named in parentheses, e.g. "(House, No.
+    # 5175),--" or "(see House, No. 5531)"; other mentions are amendment text.
+    bill_id = r"\([^()]*?(House|Senate),\s+No\.\s+(\d+)"
     bill_id_re = re.compile(bill_id, re.DOTALL)
 
     # Second line of a roll call PDF, e.g.
@@ -185,30 +185,24 @@ class SenateJournal(PdfPage):
         # Remove special characters that look like the - character
         self.text = self.text.replace("–", "-").replace("−", "-").replace("—", "-")
 
-        # Search for each of the three components of the larger regex separately.
-        votes_mt = self.motion_and_vote_total_re.findall(self.text)
-        votes_s = self.vote_section_re.findall(self.text)
-        votes_id = self.vote_id_re.findall(self.text)
-        # Check to make sure they all found the same number of matches
-        # If they disagree on number of matches, the scraper will not get
-        # the data correctly so emit a warning and skip this pdf.
-        if not (len(votes_mt) == len(votes_s) == len(votes_id)):
-            self.logger.warning(
-                f"\nCould not accurately parse votes for "
-                f"{self.source.url}\n"
-                f"len(votes_mt):{len(votes_mt)}\n"
-                f"len(votes_s):{len(votes_s)}\n"
-                f"len(votes_id):{len(votes_id)}\n"
-            )
-        else:
-            # Run full regex search.
-            self.title_bills = {}
-            votes = [
-                self.parse_match(v_match, i)
-                for i, v_match in enumerate(self.total_vote_re.finditer(self.text))
-            ]
-            self.match_redraft_bills(votes)
-            yield from votes
+        self.title_bills = {}
+        votes = []
+        ids = list(self.vote_id_re.finditer(self.text))
+        for i, vote_id in enumerate(ids):
+            # The motion and tally come just before a roll call's number, and
+            # its names end before the next one's.
+            start = max(ids[i - 1].end() if i else 0, vote_id.start() - 950)
+            end = ids[i + 1].start() if i + 1 < len(ids) else len(self.text)
+            v_match = self.total_vote_re.match(self.text, start, end)
+            if v_match:
+                votes.append(self.parse_match(v_match, i))
+            else:
+                self.logger.warning(
+                    f"Could not parse roll call {vote_id.group('votenumber')} "
+                    f"in {self.source.url}"
+                )
+        self.match_redraft_bills(votes)
+        yield from votes
 
     def match_redraft_bills(self, votes):
         # Roll calls on a Senate redraft are titled with it (S.4 for the House
