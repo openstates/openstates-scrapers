@@ -646,19 +646,38 @@ class MOBillScraper(Scraper, LXMLMixin):
         totals, but some are on no action: previous questions, motions to
         recommit, and every roll call of measures like 2026 HC 1 and HR 1.
         """
-        seen = set()
+        on_actions = Counter()
         for v in votes:
             counts = {c["option"]: c["value"] for c in v.counts}
-            seen.add((counts["yes"], counts["no"], counts["other"]))
-        for rc in response.xpath("//BillInformation/BillText/RollCalls/RollCall"):
-            totals = tuple(
+            on_actions[(counts["yes"], counts["no"], counts["other"])] += 1
+        # a roll call can be listed under several versions
+        rolls = {
+            rc.findtext("RollCallPDF"): tuple(
                 int(rc.findtext(tag) or 0)
                 for tag in ("TotalYes", "TotalNo", "TotalPresent")
             )
-            if totals in seen:
+            for rc in response.xpath("//BillInformation/BillText/RollCalls/RollCall")
+            if rc.findtext("RollCallPDF")
+        }
+        extra = Counter(rolls.values()) - on_actions
+        # Of rolls with equal totals, the actions have the ones on their own
+        # session day (jrn054.pdf, 054.005.pdf), and that day's later ones: a
+        # previous question comes right before the vote it leads to.
+        action_days = {
+            (a.findtext("JournalLink", "").rsplit("/", 1)[-1][3:6],)
+            + tuple(
+                int(a.findtext(f"RollCall/{tag}") or 0)
+                for tag in ("TotalYes", "TotalNo", "TotalPresent")
+            )
+            for a in response.xpath("//BillInformation/Action[RollCall]")
+        }
+        for url, totals in sorted(
+            rolls.items(),
+            key=lambda roll: (roll[0].rsplit("/", 1)[-1][:3], *roll[1]) in action_days,
+        ):
+            if not extra[totals]:
                 continue
-            seen.add(totals)
-            url = rc.findtext("RollCallPDF")
+            extra[totals] -= 1
             header = self._roll_call_header(url)
             if not header:
                 continue
@@ -690,6 +709,8 @@ class MOBillScraper(Scraper, LXMLMixin):
                 ):
                     self._add_journal_roll(vote, action, bill, used_rolls)
             vote.add_source(url)
+            # equal previous questions share a motion, tally and day
+            vote.dedupe_key = url
             yield vote
 
     def _roll_call_header(self, url):
