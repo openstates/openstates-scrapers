@@ -238,9 +238,7 @@ def db_create():
     connection = MySQLdb.connect(
         host=MYSQL_HOST, user=MYSQL_USER, passwd=MYSQL_PASSWORD
     )
-    print(
-        f"mysql connection host={MYSQL_HOST}, user={MYSQL_USER}, password={MYSQL_PASSWORD}"
-    )
+    logger.info(f"mysql connection host={MYSQL_HOST}, user={MYSQL_USER}")
     connection.autocommit(True)
     cursor = connection.cursor()
 
