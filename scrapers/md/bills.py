@@ -21,7 +21,7 @@ classifiers = {
     r"Floor Amendment.+? Withdrawn": "amendment-withdrawal",
     r"Pre\-filed": "introduction",
     r"Withdrawn": "withdrawal",
-    r"Re\-(referred|assigned)": "referral-committee",
+    r"Re-?(referred|assigned)( to)?": "referral-committee",
     r"Recommit to Committee": "referral-committee",
     r"Referred": "referral-committee",
     r"Third Reading Passed": "passage",
