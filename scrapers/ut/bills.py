@@ -523,16 +523,26 @@ class UTBillScraper(Scraper, LXMLMixin):
         yield vote
 
     def parse_html_vote(self, bill, actor, date, motion, url, uniqid):
-        wait = self.last_vote_page_request + self.vote_page_interval - time.monotonic()
-        if wait > 0:
-            time.sleep(wait)
+        # --fastmode replays cached pages, which needn't wait
+        cached = (
+            not self.cache_write_only
+            and self.cache_storage
+            and self.cache_storage.get(self.key_for_request("get", url))
+        )
+        if not cached:
+            wait = (
+                self.last_vote_page_request + self.vote_page_interval - time.monotonic()
+            )
+            if wait > 0:
+                time.sleep(wait)
         try:
             page_text = self.get(url, verify=False, headers=headers).text
         except scrapelib.HTTPError:
             self.warning("A vote page not found for bill {}".format(bill.identifier))
             return
         finally:
-            self.last_vote_page_request = time.monotonic()
+            if not cached:
+                self.last_vote_page_request = time.monotonic()
         try:
             page = lxml.html.fromstring(page_text)
         except ParserError:
