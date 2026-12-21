@@ -225,30 +225,15 @@ class IABillScraper(IAScraper):
     def scrape_bill(
         self, chamber, session, session_id, bill_id, url, title=None, sponsors=None
     ):
-        # In HTTP resilience mode, we will have cookies (--http-resilience)
-        # check if self has attribute session
-        if hasattr(self, "session"):
-            cookies = self.session.cookies
-        else:
-            cookies = None
-        try:
-            sidebar = lxml.html.fromstring(self.get(url, cookies=cookies).text)
-            sidebar.make_links_absolute("https://www.legis.iowa.gov")
-        except requests.exceptions.ConnectionError:
-            self.warning("Connection closed without response, skipping")
-            return
-        except scrapelib.HTTPError as e:
-            if not is_bot_check(e.response):
-                raise
-            self.warning(f"Skipping {bill_id}: bot check at {url}")
-            return
-
         hist_url = (
             f"https://www.legis.iowa.gov/legislation/billTracking/"
             f"billHistory?billName={bill_id}&ga={session_id}"
         )
         try:
             req = self.get(hist_url)
+        except requests.exceptions.ConnectionError:
+            self.warning("Connection closed without response, skipping")
+            return
         except scrapelib.HTTPError as e:
             if not is_bot_check(e.response):
                 raise
@@ -260,6 +245,38 @@ class IABillScraper(IAScraper):
 
         page = lxml.html.fromstring(req.text)
         page.make_links_absolute("https://www.legis.iowa.gov")
+
+        # A bill has only its introduced version until it passes a chamber, so
+        # only then is the BillBook page's version list needed.
+        versions = [("Introduced", "i")]
+        # (A second action table is the companion bill's.)
+        history = page.xpath(
+            "normalize-space(//table[contains(@class, 'billActionTable')][1])"
+        )
+        if not history or re.search(
+            r"passed\s+(house|senate)|reprint|engross|enroll|governor", history, re.I
+        ):
+            # In HTTP resilience mode, we will have cookies (--http-resilience)
+            # check if self has attribute session
+            if hasattr(self, "session"):
+                cookies = self.session.cookies
+            else:
+                cookies = None
+            try:
+                sidebar = lxml.html.fromstring(self.get(url, cookies=cookies).text)
+                sidebar.make_links_absolute("https://www.legis.iowa.gov")
+            except requests.exceptions.ConnectionError:
+                self.warning("Connection closed without response, skipping")
+                return
+            except scrapelib.HTTPError as e:
+                if not is_bot_check(e.response):
+                    raise
+                self.warning(f"Skipping {bill_id}: bot check at {url}")
+                return
+            versions = [
+                (option.text, option.xpath("string(@value)"))
+                for option in sidebar.xpath('//select[@id="billVersions"]/option')
+            ]
 
         # bills that had neither title nor sponsors passed in
         if not title and not sponsors:
@@ -300,37 +317,29 @@ class IABillScraper(IAScraper):
 
         bill.add_source(hist_url)
 
-        # get pieces of version_link
-        vpieces = sidebar.xpath('//select[@id="billVersions"]/option')
-        if vpieces:
-            for version in vpieces:
-                version_name = version.text
-                version_abbrev = version.xpath("string(@value)")
+        for version_name, version_abbrev in versions:
+            folder_code = version_folder_code(version_abbrev)
 
-                folder_code = version_folder_code(version_abbrev)
+            # Get HTML document of bill version.
+            version_html_url = _VERSION_HTML_URL_TEMPLATE.format(
+                folder_code, session_id, bill_id.replace(" ", "")
+            )
 
-                # Get HTML document of bill version.
-                version_html_url = _VERSION_HTML_URL_TEMPLATE.format(
-                    folder_code, session_id, bill_id.replace(" ", "")
-                )
+            bill.add_version_link(
+                note=version_name, url=version_html_url, media_type="text/html"
+            )
 
-                bill.add_version_link(
-                    note=version_name, url=version_html_url, media_type="text/html"
-                )
+            # Get PDF document of bill version.
+            version_pdf_url = _VERSION_PDF_URL_TEMPLATE.format(
+                folder_code, session_id, bill_id.replace(" ", "")
+            )
 
-                # Get PDF document of bill version.
-                version_pdf_url = _VERSION_PDF_URL_TEMPLATE.format(
-                    folder_code, session_id, bill_id.replace(" ", "")
-                )
+            if "Marked Up" in version_name:
+                version_pdf_url = sidebar.xpath("//iframe[@id='bbContextDoc']/@src")[0]
 
-                if "Marked Up" in version_name:
-                    version_pdf_url = sidebar.xpath(
-                        "//iframe[@id='bbContextDoc']/@src"
-                    )[0]
-
-                bill.add_version_link(
-                    note=version_name, url=version_pdf_url, media_type="application/pdf"
-                )
+            bill.add_version_link(
+                note=version_name, url=version_pdf_url, media_type="application/pdf"
+            )
 
         sponsor_array = sponsors.replace("and", ",").split(",")
 
