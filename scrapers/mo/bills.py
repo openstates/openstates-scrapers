@@ -34,6 +34,10 @@ bill_types = {
 
 TIMEZONE = pytz.timezone("America/Chicago")
 
+FLOOR_ACTION_RE = re.compile(
+    r"offered|adopted|amend|perfect|third read|conference", re.IGNORECASE
+)
+
 
 class UnrecognizedSessionType(BaseException):
     def __init__(self, session):
@@ -276,8 +280,12 @@ class MOBillScraper(Scraper, LXMLMixin):
         versions_url = f"{bill_url}&handler=BillText"
         self._parse_senate_bill_versions(bill, versions_url)
 
-        amdts_url = f"{bill_url}&handler=Amendments"
-        self._parse_senate_amends(bill, amdts_url)
+        # amendments are only offered on the floor, which most bills never reach
+        if not bill.actions or any(
+            FLOOR_ACTION_RE.search(action["description"]) for action in bill.actions
+        ):
+            amdts_url = f"{bill_url}&handler=Amendments"
+            self._parse_senate_amends(bill, amdts_url)
 
         yield bill
 
