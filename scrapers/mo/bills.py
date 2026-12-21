@@ -702,12 +702,15 @@ class MOBillScraper(Scraper, LXMLMixin):
             vote.set_count("other", present)
             # voter names come from that day's journal, which actions cite
             # (page ranges vary, so try each until one has this roll)
-            for action in response.xpath("//BillInformation/Action"):
-                if not vote.votes and (
-                    action.xpath("./PubDate/text()")[0] == f"{date:%Y-%m-%d}"
-                    and action.xpath("./HouseJournalStartPage")
-                ):
-                    self._add_journal_roll(vote, action, bill, used_rolls)
+            for action in response.xpath(
+                f"//BillInformation/Action[PubDate='{date:%Y-%m-%d}']"
+                "[HouseJournalStartPage]"
+            ):
+                found = len(used_rolls)
+                self._add_journal_roll(vote, action, bill, used_rolls)
+                if len(used_rolls) > found:
+                    break
+                vote.sources = []  # the cited page doesn't have this roll
             vote.add_source(url)
             # equal previous questions share a motion, tally and day
             vote.dedupe_key = url
