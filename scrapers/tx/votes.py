@@ -874,16 +874,20 @@ def get_journal_session_url_file_part(session, chamber):
     return session
 
 
-def get_journal_date_range(session_start_date, today):
+def get_journal_date_range(session_start_date, today, session_end_date=None):
     """
     Return the (first, last) calendar days to check for journals, or None if
     the session has not started yet.
 
     Journals are checked from the session start date (or Jan 1 if unknown)
     through today, or through Dec 31 of the session's year for a session that
-    began in an earlier year.
+    began in an earlier year, and never more than a week past the session's
+    end date (the week is in case that date is a little early).
     """
     today = datetime.datetime(today.year, today.month, today.day)
+    if session_end_date:
+        end = datetime.datetime.strptime(session_end_date, "%Y-%m-%d")
+        today = min(today, end + datetime.timedelta(days=7))
     if not session_start_date:
         return datetime.datetime(today.year, 1, 1), today
 
@@ -914,9 +918,11 @@ class TXVoteScraper(Scraper):
         # go through every day of the session up to today
         # (or end of the year of the session, if prior year)
         # and see if there were any journals that day
-        session_start_date = self.get_session_start_date_string(session)
+        session_start_date = self.get_session_date_string(session, "start_date")
         date_range = get_journal_date_range(
-            session_start_date, datetime.datetime.today()
+            session_start_date,
+            datetime.datetime.today(),
+            self.get_session_date_string(session, "end_date"),
         )
         if date_range is None:
             raise EmptyScrape(
@@ -1030,7 +1036,7 @@ class TXVoteScraper(Scraper):
             date_str = " ".join(div.text.split()[-4:]).strip()
             date = datetime.datetime.strptime(date_str, "%A, %B %d, %Y").date()
         else:
-            session_start_date = self.get_session_start_date_string(session)
+            session_start_date = self.get_session_date_string(session, "start_date")
             year = datetime.datetime.strptime(session_start_date, "%Y-%m-%d").year
             if year is None:
                 return
@@ -1092,7 +1098,7 @@ class TXVoteScraper(Scraper):
             None,
         )
 
-    def get_session_start_date_string(self, session) -> str:
+    def get_session_date_string(self, session, field) -> str:
         session_instance = next(
             (
                 s
@@ -1106,4 +1112,4 @@ class TXVoteScraper(Scraper):
             self.warning("Session metadata could not be found for %s", session)
             return None
 
-        return session_instance["start_date"]
+        return session_instance.get(field)
