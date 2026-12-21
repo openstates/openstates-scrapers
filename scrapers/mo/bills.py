@@ -46,10 +46,6 @@ class UnrecognizedSessionType(BaseException):
 
 
 class MOBillScraper(Scraper, LXMLMixin):
-    _house_base_url = "https://www.house.mo.gov"
-    # List of URLS that aren't working when we try to visit them (but
-    # probably should work):
-    _bad_urls = []
     _subjects = defaultdict(list)
     _session_id = ""
 
@@ -111,40 +107,6 @@ class MOBillScraper(Scraper, LXMLMixin):
             return f"{session[2:4]}4"
         else:
             raise UnrecognizedSessionType(session)
-
-    def _get_votes(self, date, actor, action, bill, url):
-        vre = r"(?P<leader>.*)(AYES|YEAS):\s+(?P<yeas>\d+)\s+(NOES|NAYS):\s+(?P<nays>\d+).*"
-        if "YEAS" in action.upper() or "AYES" in action.upper():
-            match = re.match(vre, action)
-            if match:
-                v = match.groupdict()
-                yes, no = int(v["yeas"]), int(v["nays"])
-                vote = VoteEvent(
-                    chamber=actor,
-                    motion_text=v["leader"],
-                    result="pass" if yes > no else "fail",
-                    classification="passage",
-                    start_date=TIMEZONE.localize(date),
-                    bill=bill,
-                )
-                vote.add_source(url)
-                yield vote
-
-    def _parse_cosponsors_from_bill(self, bill, url):
-        bill_page = self.get(url).text
-        bill_page = lxml.html.fromstring(bill_page)
-        table = bill_page.xpath('//table[@id="CoSponsorTable"]')
-        assert len(table) == 1
-        for row in table[0].xpath("./tr"):
-            name = row[0].text_content()
-            if re.search(r"no co-sponsors", name, re.IGNORECASE):
-                continue
-            bill.add_sponsorship(
-                row[0].text_content(),
-                entity_type="person",
-                classification="cosponsor",
-                primary=False,
-            )
 
     def session_type(self, session):
         # R or S1
@@ -988,8 +950,3 @@ class MOBillScraper(Scraper, LXMLMixin):
             yield from self._scrape_lower_chamber(session)
 
         self.info(f"Journal roll calls: {dict(self._roll_stats)}")
-
-        if len(self._bad_urls) > 0:
-            self.warning("WARNINGS:")
-            for url in self._bad_urls:
-                self.warning("{}".format(url))
