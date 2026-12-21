@@ -170,7 +170,17 @@ class OHBillScraper(Scraper):
                 self.warning(f"Failed to get documents for bill {bill.identifier}")
                 pass
 
-            yield from self.scrape_votes_api(bill, session, api_bill)
+            # A bill that was only introduced and referred has no votes. The
+            # versions can show a committee's vote before the actions do.
+            if (
+                not bill.actions
+                or any(v["version"] != "As Introduced" for v in api_versions_data)
+                or any(
+                    not re.match(r"introduced|referred", a["description"], re.I)
+                    for a in bill.actions
+                )
+            ):
+                yield from self.scrape_votes_api(bill, session, api_bill)
 
             if effective_date_string:
                 effective_date = datetime.datetime.strptime(
