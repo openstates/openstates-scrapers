@@ -5,6 +5,7 @@ from spatula import (
     HtmlPage,
     XPath,
 )
+from openstates.exceptions import EmptyScrape
 from openstates.scrape import VoteEvent, Scraper
 from openstates.utils import convert_pdf
 import os
@@ -30,19 +31,28 @@ class MAVoteScraper(Scraper):
             ),
             None,
         )
-        yield from HouseJournalDirectory(session=session, speaker=speaker).do_scrape(
-            scraper=self
-        )
-        yield from SenateJournalDirectory(session=session, scraper=self).do_scrape(
-            scraper=self
-        )
+        found = False
+        for directory in (
+            HouseJournalDirectory(session=session, speaker=speaker),
+            SenateJournalDirectory(session=session, scraper=self),
+        ):
+            for vote in directory.do_scrape(scraper=self):
+                found = found or bool(vote)
+                yield vote
+        if not found:
+            # a new session goes weeks without a roll call
+            raise EmptyScrape(f"No roll calls posted yet for the {session}")
+
+
+def journal_directory(chamber, session):
+    # Without a number this page lists whichever session the site calls current
+    number = re.match(r"\d+", session).group()
+    return URL(f"https://malegislature.gov/Journal/{chamber}/{number}", verify=False)
 
 
 class HouseJournalDirectory(HtmlPage):
-    source = URL("https://malegislature.gov/Journal/House/", verify=False)
-
     def __init__(self, source=None, session=None, speaker=None):
-        super().__init__(source=source or self.source)
+        super().__init__(source=source or journal_directory("House", session))
         self.session = session
         self.speaker = speaker
 
@@ -62,17 +72,18 @@ class HouseJournalDirectory(HtmlPage):
 
 
 class SenateJournalDirectory(HtmlListPage):
-    source = URL("https://malegislature.gov/Journal/Senate", verify=False)
     votes_list = []
 
     def __init__(self, source=None, session=None, scraper=None):
-        super().__init__(source=source or self.source)
+        super().__init__(source=source or journal_directory("Senate", session))
         self.session = session
         self.scraper = scraper
 
     def process_page(self):
         # Find all link to each month
-        month_links = XPath("//a[@aria-controls='journalList']/@href").match(self.root)
+        month_links = XPath(
+            "//a[@aria-controls='journalList']/@href", min_items=0
+        ).match(self.root)
         for month_link in month_links:
             yield SenateJournalMonth(
                 source=URL(month_link, verify=False),
@@ -90,7 +101,7 @@ class SenateJournalMonth(HtmlListPage):
         self.scraper = scraper
 
     def process_page(self):
-        journal_pdf_links = XPath("//tr/td/a/@href").match(self.root)
+        journal_pdf_links = XPath("//tr/td/a/@href", min_items=0).match(self.root)
         for journal_pdf_link in journal_pdf_links:
             # if journal_pdf_link in (
             #     "https://malegislature.gov/Journal/Senate/193/806/sj03302023_1100AM.pdf",
