@@ -571,11 +571,17 @@ class MOBillScraper(Scraper, LXMLMixin):
                     vote_chamber = "lower"
                 else:
                     vote_chamber = actor
+                if "committee-passage" in (type_class or []):
+                    vote_class = "committee-passage"
+                elif re.search("Reconsider|Emergency Clause|Do Not Pass", action_title):
+                    vote_class = []
+                else:
+                    vote_class = "passage"
                 vote = VoteEvent(
                     chamber=vote_chamber,
                     motion_text=action_title,
                     result="pass" if int(rc_yes or 0) > int(rc_no or 0) else "fail",
-                    classification="passage",
+                    classification=vote_class,
                     start_date=TIMEZONE.localize(action_date),
                     bill=bill,
                 )
