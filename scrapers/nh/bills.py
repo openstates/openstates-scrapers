@@ -733,7 +733,7 @@ class NHBillScraper(Scraper):
         return self.get(
             f"https://gc.nh.gov/dynamicdatadump/{name}?x={self.cachebreaker}",
             verify=False,
-        ).content.decode("utf-8")
+        ).content.decode("utf-8-sig")
 
     def add_source(self, bill: Bill, lsr: str, session: str):
         # billinfo.aspx?id= renders an error page; the legacy status page works
@@ -911,7 +911,7 @@ class NHBillScraper(Scraper):
                 else:
                     last_line = line
                     self.warning("bad vote line %s" % "|".join(line))
-            session_yr = line[0].replace("\xef\xbb\xbf", "")
+            session_yr = line[0]
             body = line[1]
             vote_num = line[2]
             timestamp = line[3]
