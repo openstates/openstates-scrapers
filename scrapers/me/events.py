@@ -152,7 +152,9 @@ class MEEventScraper(Scraper, LXMLMixin):
                 for bill in bills_by_event[row["Id"]]:
                     description = "LD {}: {}".format(bill["LD"], bill["Title"])
                     agenda = event.add_agenda_item(description=description)
-                    agenda.add_bill("LD {}".format(bill["LD"]))
+                    # bills are saved under their paper number (e.g. HP 123)
+                    if bill["PaperNumber"]:
+                        agenda.add_bill(bill["PaperNumber"])
 
                     if bill["TestimonyCount"] > 0:
                         self.scrape_testimony_documents(bill, event, session)
