@@ -3,6 +3,7 @@ import datetime
 
 import lxml.html
 from openstates.scrape import Scraper, Event
+from openstates.exceptions import EmptyScrape
 
 from . import utils
 
@@ -13,8 +14,14 @@ class PAEventScraper(Scraper):
 
     def scrape(self, chamber=None, session=None):
         chambers = [chamber] if chamber is not None else ["upper", "lower"]
+        event_count = 0
         for chamber in chambers:
-            yield from self.scrape_chamber(chamber)
+            for event in self.scrape_chamber(chamber):
+                event_count += 1
+                yield event
+
+        if event_count == 0:
+            raise EmptyScrape("No events found")
 
     def scrape_chamber(self, chamber):
         url = utils.urls["events"][chamber]
