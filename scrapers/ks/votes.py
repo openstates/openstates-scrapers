@@ -1,6 +1,7 @@
 import datetime
 import re
 import time
+from collections import Counter
 
 import lxml.html
 import requests
@@ -11,6 +12,24 @@ from openstates.scrape import Scraper, VoteEvent
 
 class KSVoteScraper(Scraper):
     BASE_URL = "https://www.kslegislature.gov"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.full_names = {}
+
+    def get_full_name(self, member_path):
+        """Name from a member's own page, e.g. "J.R. Claeys", or None."""
+        if member_path not in self.full_names:
+            url = f"{self.BASE_URL}{member_path}"
+            try:
+                page = lxml.html.fromstring(self.get(url, timeout=60).text)
+            except (scrapelib.HTTPError, requests.exceptions.RequestException) as e:
+                self.warning(f"No member page at {url}: {e}")
+                return None
+            self.full_names[member_path] = page.xpath(
+                "string(//h2[contains(@class,'leg-hero-title')])"
+            ).strip()
+        return self.full_names[member_path]
 
     def scrape(self, session=None):
         meta = next(
@@ -224,19 +243,26 @@ class KSVoteScraper(Scraper):
 
         vote.add_source(link)
 
+        # Members are listed by surname, plus an initial if two share it. Joe and
+        # J.R. Claeys were both "Sen. J. Claeys" in 2025, so when two members on
+        # a roll share a name, only the links to their pages tell them apart.
+        name_link = ".//span[contains(@class,'vote-member-name')]//a"
+        names = [member.xpath(f"string({name_link})").strip() for member in members]
+        name_counts = Counter(names)
+
         # Individual member votes are stored as:
         #   data-status="yea"
         #   data-status="nay"
         #   data-status="absent"
-        for member in members:
+        for member, name in zip(members, names):
             status = member.attrib.get(
                 "data-status",
                 "",
             ).lower()
 
-            name = member.xpath(
-                "string(.//span[contains(@class,'vote-member-name')]//a)"
-            ).strip()
+            if name_counts[name] > 1:
+                member_path = member.xpath(f"string({name_link}/@href)")
+                name = self.get_full_name(member_path) or name
 
             # Remove chamber prefix to match legislator names
             # already present in OpenStates.
