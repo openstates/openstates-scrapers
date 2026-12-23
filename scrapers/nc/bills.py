@@ -342,32 +342,30 @@ class NCBillScraper(Scraper):
                     vote_type = "Nope"
                 elif "Ayes (" in row:
                     row = row.replace("\n", ";")
-                    votes_names = row.replace(" ", "").strip().split(";")[2:-1]
+                    votes_names = row.strip().split(";")[2:-1]
                     vote_type = "yes"
                 elif "Noes (" in row:
                     row = row.replace("\n", ";")
-                    votes_names = row.replace(" ", "").strip().split(";")[2:-1]
+                    votes_names = row.strip().split(";")[2:-1]
                     vote_type = "no"
                 elif "Excused Absence (" in row:
                     row = row.replace("\n", ";")
-                    votes_names = row.replace(" ", "").strip().split(";")[2:-1]
+                    votes_names = row.strip().split(";")[2:-1]
                     vote_type = "absent"
                 elif "Not Voting (" in row:
                     row = row.replace("\n", ";")
-                    votes_names = row.replace(" ", "").strip().split(";")[2:-1]
+                    votes_names = row.strip().split(";")[2:-1]
                     vote_type = "not voting"
                 elif "Excused Vote (" in row:
                     row = row.replace("\n", ";")
-                    votes_names = row.replace(" ", "").strip().split(";")[2:-1]
+                    votes_names = row.strip().split(";")[2:-1]
                     vote_type = "excused"
                 else:
                     vote_type = "Not a vote"
                 if votes_names:
                     for name in votes_names:
-                        name = name.replace("\r", "")
                         # Resolves names that have '(Chair)' in them
-                        if "(" in name:
-                            name = name[: name.find("(")]
+                        name = name.split("(")[0].strip()
                         # Adds a space to names inbetween initial and last name
                         # eg: L.Johnson -> L. Johnson
                         if name[1] == "." and name[2] != " ":
