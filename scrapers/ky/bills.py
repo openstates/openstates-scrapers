@@ -225,20 +225,7 @@ class KYBillScraper(Scraper, LXMLMixin):
 
             bill.add_document_link("Fiscal Note", source_url, media_type=mimetype)
 
-        # Grab sponsors from the first bill-table only (excludes proposed amendment sponsors).
-        # The website previously linked sponsor names via <a href="...Legislator-Profile...">,
-        # but now renders them as plain <span> elements under a "Sponsors" row.
-        for span in page.xpath(
-            '//div[contains(@class,"bill-table")][1]//tr[th[text()="Sponsors"]]/td/span'
-        ):
-            name = span.text_content().strip().rstrip(",").strip()
-            if name:
-                bill.add_sponsorship(
-                    name,
-                    classification="primary",
-                    entity_type="person",
-                    primary=True,
-                )
+        self.parse_sponsors(page, bill)
 
         if page.xpath("//th[contains(text(),'Votes')]"):
             vote_url = page.xpath("//a[contains(text(),'Vote History')]/@href")[0]
@@ -281,6 +268,25 @@ class KYBillScraper(Scraper, LXMLMixin):
             bill.add_version_link(version_title, source_url, media_type=mimetype)
             version_count += 1
         return version_count
+
+    def parse_sponsors(self, page, bill):
+        # Grab sponsors from the first bill-table only (excludes proposed amendment sponsors).
+        # The website previously linked sponsor names via <a href="...Legislator-Profile...">,
+        # but now renders them as plain <span> elements. The row is headed "Sponsors",
+        # or "Sponsor" when the bill has only one.
+        xpath = (
+            '//div[contains(@class,"bill-table")][1]'
+            '//tr[th[normalize-space()="Sponsors" or normalize-space()="Sponsor"]]/td/span'
+        )
+        for span in page.xpath(xpath):
+            name = span.text_content().strip().rstrip(",").strip()
+            if name:
+                bill.add_sponsorship(
+                    name,
+                    classification="primary",
+                    entity_type="person",
+                    primary=True,
+                )
 
     def parse_proposed_amendments(self, page, bill):
         # div.bill-table with an H4 "Proposed Amendments", all a's in the first TD of the first TR
