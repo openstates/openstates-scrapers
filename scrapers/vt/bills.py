@@ -148,7 +148,7 @@ class VTBillScraper(Scraper, LXMLMixin):
                     chamber = "upper"
                     sponsor_name = sponsor_name.replace("Sen.", "").strip()
                 entity_type = (
-                    "organization" if "committee" in sponsor_name else "person"
+                    "organization" if "committee" in sponsor_name.lower() else "person"
                 )
                 if sponsor_name and sponsor_name != "Less…":
                     bill.add_sponsorship(
