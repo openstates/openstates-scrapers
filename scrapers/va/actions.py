@@ -12,6 +12,8 @@ rules = (
     Rule(r"Rereferred to", "referral-committee"),
     Rule(r"Referred to", "referral-committee"),
     Rule(r"Assigned ", "referral-committee"),
+    # a notice that the enrolled text was posted, often days after passage
+    Rule(r"Bill text as passed", stop=True),
     Rule(r"Reported from", "committee-passage"),
     Rule(r"Read third time and passed", ["passage", "reading-3"]),
     Rule(r"Read third time and agreed", ["passage", "reading-3"]),
@@ -26,12 +28,11 @@ rules = (
     Rule(r"Senators: ", None),
     Rule(r"Delegates: ", None),
     Rule(r"Committee substitute printed", "substitution"),
-    Rule(r"Bill text as passed", None),
     Rule(r"Acts of Assembly", None),
-    Rule(r"Agreed to by Senate by voice vote", "passage"),
-    Rule(r"Agreed to by House by voice vote", "passage"),
-    Rule(r"Signed by President", "passage"),
-    Rule(r"Signed by Speaker", "passage"),
+    # how resolutions pass, e.g. "Agreed to by Senate Block Vote (Voice Vote)"
+    Rule(r"^Agreed to by (House|Senate)", "passage"),
+    # the presiding officers sign a bill after both chambers have passed it
+    Rule(r"Signed by (President|Speaker)", None),
     Rule(r"Governor's recommendation adopted", "executive-signature"),
     Rule(r"Governor's Action Deadline", "executive-receipt"),
     Rule(r"Enrolled Bill communicated to Governor", "executive-receipt"),
