@@ -154,7 +154,6 @@ class WABillScraper(Scraper, LXMLMixin):
 
     def _load_documents(self, chamber):
         chamber = {"lower": "House", "upper": "Senate"}[chamber]
-        self.documents = {}
 
         document_types = ["Amendments", "Bill Reports", "Digests"]
         for doctype in document_types:
@@ -253,6 +252,7 @@ class WABillScraper(Scraper, LXMLMixin):
         self.biennium = "%s-%s" % (session[0:4], session[7:9])
         self._bill_id_list = self.get_prefiles(chamber, session, year)
 
+        self.documents = {}
         for chamber in chambers:
             self.scrape_chamber(chamber, session)
 
