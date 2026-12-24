@@ -21,6 +21,16 @@ class MTBillScraper(Scraper):
 
     bill_types = {"B": "bill", "J": "joint resolution", "R": "resolution", "C": "bill"}
 
+    # A draft has no document until its text has gone through review, so one
+    # that only has these statuses would be a 404.
+    unwritten_draft_statuses = {
+        "(LC) Drafter Assigned",
+        "(LC) Draft On Hold",
+        "(LC) Draft Taken Off Hold",
+        "(LC) Draft Died in Process",
+        "(LC) Draft Canceled",
+    }
+
     # legislator and action lookup tables for populating votes
     legislators_by_id = {}
     actions_by_id = {}
@@ -239,7 +249,11 @@ class MTBillScraper(Scraper):
                     self.scrape_fiscal_note(
                         bill, row["billType"]["code"], row["billNumber"]
                     )
-            self.scrape_lc_versions(bill, row["draft"]["draftNumber"])
+            if not is_draft or any(
+                status["billStatusCode"]["name"] not in self.unwritten_draft_statuses
+                for status in row["draft"]["billStatuses"]
+            ):
+                self.scrape_lc_versions(bill, row["draft"]["draftNumber"])
 
             if row["sponsorId"]:
                 for legislator in self.legislators:
