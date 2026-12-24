@@ -246,13 +246,18 @@ class MIBillScraper(Scraper):
                     )
 
                 # Parse and validate vote results
-                results = self.parse_roll_call(
-                    vote_url, rc_num, bill.legislative_session
-                )
+                try:
+                    results = self.parse_roll_call(
+                        vote_url, rc_num, bill.legislative_session
+                    )
+                except scrapelib.HTTPError:
+                    self.warning(f"Could not fetch journal {vote_url}")
+                    results, vote_url = {}, None
 
                 if results == {}:
-                    # the bill page links a journal without this roll call (a
-                    # site error), so keep the action text's counts, no voters
+                    # the bill page links a journal without this roll call, or
+                    # one that isn't published (yet, or under that date), so
+                    # keep the action text's counts, no voters
                     counts = {
                         option: int(count.group(1))
                         for option in ("yeas", "nays", "excused", "not voting")
@@ -271,7 +276,7 @@ class MIBillScraper(Scraper):
                         vote.set_count(
                             {"yeas": "yes", "nays": "no"}.get(option, option), value
                         )
-                    vote.add_source(vote_url)
+                    vote.add_source(vote_url or bill.sources[0]["url"])
                     yield vote
                 elif results is not None:
                     vote_passed = len(results["yes"]) > len(results["no"])
@@ -361,13 +366,7 @@ class MIBillScraper(Scraper):
         return zlib.compress(self.get(url, headers=self.headers, verify=False).content)
 
     def parse_roll_call(self, url, rc_num, session):
-        try:
-            content = zlib.decompress(self.get_journal(url))
-        except scrapelib.HTTPError:
-            self.warning(
-                f"Could not fetch roll call document at {url}, unable to extract vote"
-            )
-            return
+        content = zlib.decompress(self.get_journal(url))
         # journals are UTF-8 but don't say so in the response headers, so parse
         # the bytes and let lxml use the charset the document itself declares
         vote_doc = lxml.html.fromstring(content)
