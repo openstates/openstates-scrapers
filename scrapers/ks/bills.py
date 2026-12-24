@@ -38,6 +38,7 @@ ACTION_CLASSIFIERS = [
     (r"Veto Override.*Passed", "veto-override-passage"),
     (r"Veto Override.*Failed", "veto-override-failure"),
     (r"Died", "failure"),
+    (r"^Hearing(?!.*CANCELED)", "hearing-held"),
 ]
 
 
@@ -233,15 +234,18 @@ class KSBillScraper(Scraper):
                 msg_els = row.xpath('.//td[@class="col-primary"]')
                 if not msg_els:
                     continue
+                # a hearing has an "Add to calendar" button, whose icon is text
+                for button in msg_els[0].xpath('.//a[@class="history-cal-btn"]'):
+                    button.drop_tree()
                 action = re.sub(r"\s+", " ", msg_els[0].text_content().strip())
 
-                date_tds = row.xpath('.//td[@data-label="Date"]/text()')
-                if not date_tds:
+                # a hearing's date is a link to the hearing
+                date_str = row.xpath('normalize-space(.//td[@data-label="Date"])')
+                if not date_str:
                     self.logger.warning(
                         f"No date found for action row {action} for {bill}"
                     )
                     continue
-                date_str = date_tds[0].strip()
                 try:
                     date = dateutil.parser.parse(date_str).strftime("%Y-%m-%d")
                 except Exception:
