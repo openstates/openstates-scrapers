@@ -16,6 +16,13 @@ from spatula import HtmlPage, HtmlListPage, XPath, SelectorError, PdfPage, URL
 from .actions import Categorizer
 from .utils import get_random_user_agent
 
+# House history rows of a bill that no House committee has voted on
+NO_HOUSE_COMMITTEE_VOTE_RE = re.compile(
+    r"Filed|Referred to|1st Reading \(Original Filed Version\)|Now in |Died in "
+    r"|Withdrawn prior|In Messages|Read 2nd time|Adopted"
+    r"|Placed on Ceremonial Resolutions Calendar"
+)
+
 SPONSOR_RE = re.compile(
     r"by\s+(?P<sponsors>[^(]+)(\(CO-INTRODUCERS\)\s+(?P<cosponsors>[\s\S]+))?"
 )
@@ -245,8 +252,31 @@ class BillDetail(HtmlPage):
             self.process_summary()
             self.process_citations()
         yield self.input  # the bill, now augmented
-        yield HouseSearchPage(self.input)
         yield from self.process_votes()
+        if self.may_have_house_committee_votes():
+            yield HouseSearchPage(self.input)
+
+    def may_have_house_committee_votes(self):
+        # Looking for them takes two flhouse.gov requests per bill, and most
+        # bills never come up in a House committee.
+        history = self.root.xpath("//div[@id = 'tabBodyBillHistory']//tbody/tr")
+        if not history:
+            return True
+        # A House committee votes on its own bill before filing it, so that vote
+        # isn't in the bill's history (e.g. 2026 HB 7025).
+        if self.input.identifier.startswith("H") and any(
+            s["entity_type"] == "organization" for s in self.input.sponsorships
+        ):
+            return True
+        # Search unless every House row is known to need no committee vote, so new
+        # wording costs extra requests instead of silently losing votes.
+        return any(
+            tr.xpath("string(td[2])").strip() != "Senate"
+            and not NO_HOUSE_COMMITTEE_VOTE_RE.match(action.strip())
+            for tr in history
+            for action in tr.xpath("string(td[3])").split("\u2022")
+            if action.strip()
+        )
 
     def process_sponsors(self):
         sponsor = self.root.xpath(
