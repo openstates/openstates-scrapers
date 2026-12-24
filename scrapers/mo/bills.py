@@ -3,6 +3,7 @@ import re
 import pytz
 import datetime as dt
 from collections import Counter, defaultdict
+from requests.exceptions import RequestException
 from scrapelib import HTTPError
 import lxml.html
 import lxml.etree
@@ -34,6 +35,10 @@ bill_types = {
 
 TIMEZONE = pytz.timezone("America/Chicago")
 
+FLOOR_ACTION_RE = re.compile(
+    r"offered|adopted|amend|perfect|third read|conference", re.IGNORECASE
+)
+
 
 class UnrecognizedSessionType(BaseException):
     def __init__(self, session):
@@ -41,10 +46,6 @@ class UnrecognizedSessionType(BaseException):
 
 
 class MOBillScraper(Scraper, LXMLMixin):
-    _house_base_url = "https://www.house.mo.gov"
-    # List of URLS that aren't working when we try to visit them (but
-    # probably should work):
-    _bad_urls = []
     _subjects = defaultdict(list)
     _session_id = ""
 
@@ -106,40 +107,6 @@ class MOBillScraper(Scraper, LXMLMixin):
             return f"{session[2:4]}4"
         else:
             raise UnrecognizedSessionType(session)
-
-    def _get_votes(self, date, actor, action, bill, url):
-        vre = r"(?P<leader>.*)(AYES|YEAS):\s+(?P<yeas>\d+)\s+(NOES|NAYS):\s+(?P<nays>\d+).*"
-        if "YEAS" in action.upper() or "AYES" in action.upper():
-            match = re.match(vre, action)
-            if match:
-                v = match.groupdict()
-                yes, no = int(v["yeas"]), int(v["nays"])
-                vote = VoteEvent(
-                    chamber=actor,
-                    motion_text=v["leader"],
-                    result="pass" if yes > no else "fail",
-                    classification="passage",
-                    start_date=TIMEZONE.localize(date),
-                    bill=bill,
-                )
-                vote.add_source(url)
-                yield vote
-
-    def _parse_cosponsors_from_bill(self, bill, url):
-        bill_page = self.get(url).text
-        bill_page = lxml.html.fromstring(bill_page)
-        table = bill_page.xpath('//table[@id="CoSponsorTable"]')
-        assert len(table) == 1
-        for row in table[0].xpath("./tr"):
-            name = row[0].text_content()
-            if re.search(r"no co-sponsors", name, re.IGNORECASE):
-                continue
-            bill.add_sponsorship(
-                row[0].text_content(),
-                entity_type="person",
-                classification="cosponsor",
-                primary=False,
-            )
 
     def session_type(self, session):
         # R or S1
@@ -276,8 +243,12 @@ class MOBillScraper(Scraper, LXMLMixin):
         versions_url = f"{bill_url}&handler=BillText"
         self._parse_senate_bill_versions(bill, versions_url)
 
-        amdts_url = f"{bill_url}&handler=Amendments"
-        self._parse_senate_amends(bill, amdts_url)
+        # amendments are only offered on the floor, which most bills never reach
+        if not bill.actions or any(
+            FLOOR_ACTION_RE.search(action["description"]) for action in bill.actions
+        ):
+            amdts_url = f"{bill_url}&handler=Amendments"
+            self._parse_senate_amends(bill, amdts_url)
 
         yield bill
 
@@ -563,11 +534,23 @@ class MOBillScraper(Scraper, LXMLMixin):
                     vote_chamber = "lower"
                 else:
                     vote_chamber = actor
+                if "committee-passage" in (type_class or []):
+                    vote_class = "committee-passage"
+                elif re.search("Reconsider|Emergency Clause|Do Not Pass", action_title):
+                    vote_class = []
+                else:
+                    vote_class = "passage"
+                # Passing takes 82 votes (an emergency clause 109), so a
+                # defeated one can still have more ayes than noes
+                passed = (
+                    int(rc_yes or 0) > int(rc_no or 0)
+                    and "Defeated" not in action_title
+                )
                 vote = VoteEvent(
                     chamber=vote_chamber,
                     motion_text=action_title,
-                    result="pass" if int(rc_yes or 0) > int(rc_no or 0) else "fail",
-                    classification="passage",
+                    result="pass" if passed else "fail",
+                    classification=vote_class,
                     start_date=TIMEZONE.localize(action_date),
                     bill=bill,
                 )
@@ -625,19 +608,38 @@ class MOBillScraper(Scraper, LXMLMixin):
         totals, but some are on no action: previous questions, motions to
         recommit, and every roll call of measures like 2026 HC 1 and HR 1.
         """
-        seen = set()
+        on_actions = Counter()
         for v in votes:
             counts = {c["option"]: c["value"] for c in v.counts}
-            seen.add((counts["yes"], counts["no"], counts["other"]))
-        for rc in response.xpath("//BillInformation/BillText/RollCalls/RollCall"):
-            totals = tuple(
+            on_actions[(counts["yes"], counts["no"], counts["other"])] += 1
+        # a roll call can be listed under several versions
+        rolls = {
+            rc.findtext("RollCallPDF"): tuple(
                 int(rc.findtext(tag) or 0)
                 for tag in ("TotalYes", "TotalNo", "TotalPresent")
             )
-            if totals in seen:
+            for rc in response.xpath("//BillInformation/BillText/RollCalls/RollCall")
+            if rc.findtext("RollCallPDF")
+        }
+        extra = Counter(rolls.values()) - on_actions
+        # Of rolls with equal totals, the actions have the ones on their own
+        # session day (jrn054.pdf, 054.005.pdf), and that day's later ones: a
+        # previous question comes right before the vote it leads to.
+        action_days = {
+            (a.findtext("JournalLink", "").rsplit("/", 1)[-1][3:6],)
+            + tuple(
+                int(a.findtext(f"RollCall/{tag}") or 0)
+                for tag in ("TotalYes", "TotalNo", "TotalPresent")
+            )
+            for a in response.xpath("//BillInformation/Action[RollCall]")
+        }
+        for url, totals in sorted(
+            rolls.items(),
+            key=lambda roll: (roll[0].rsplit("/", 1)[-1][:3], *roll[1]) in action_days,
+        ):
+            if not extra[totals]:
                 continue
-            seen.add(totals)
-            url = rc.findtext("RollCallPDF")
+            extra[totals] -= 1
             header = self._roll_call_header(url)
             if not header:
                 continue
@@ -662,13 +664,18 @@ class MOBillScraper(Scraper, LXMLMixin):
             vote.set_count("other", present)
             # voter names come from that day's journal, which actions cite
             # (page ranges vary, so try each until one has this roll)
-            for action in response.xpath("//BillInformation/Action"):
-                if not vote.votes and (
-                    action.xpath("./PubDate/text()")[0] == f"{date:%Y-%m-%d}"
-                    and action.xpath("./HouseJournalStartPage")
-                ):
-                    self._add_journal_roll(vote, action, bill, used_rolls)
+            for action in response.xpath(
+                f"//BillInformation/Action[PubDate='{date:%Y-%m-%d}']"
+                "[HouseJournalStartPage]"
+            ):
+                found = len(used_rolls)
+                self._add_journal_roll(vote, action, bill, used_rolls)
+                if len(used_rolls) > found:
+                    break
+                vote.sources = []  # the cited page doesn't have this roll
             vote.add_source(url)
+            # equal previous questions share a motion, tally and day
+            vote.dedupe_key = url
             yield vote
 
     def _roll_call_header(self, url):
@@ -678,7 +685,7 @@ class MOBillScraper(Scraper, LXMLMixin):
         own question ("PREVIOUS QUESTION")."""
         try:
             filename, _ = self.urlretrieve(url)
-        except HTTPError:
+        except RequestException:
             self.warning(f"Could not fetch roll call {url}")
             return None
         text = convert_pdf(filename, "text").decode("utf-8", "replace")
@@ -943,8 +950,3 @@ class MOBillScraper(Scraper, LXMLMixin):
             yield from self._scrape_lower_chamber(session)
 
         self.info(f"Journal roll calls: {dict(self._roll_stats)}")
-
-        if len(self._bad_urls) > 0:
-            self.warning("WARNINGS:")
-            for url in self._bad_urls:
-                self.warning("{}".format(url))

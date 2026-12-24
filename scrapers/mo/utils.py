@@ -13,7 +13,7 @@ def clean_text(text):
 
 
 def house_get_actor_from_action(text):
-    m = re.search(r"\((\bH\b|\bS\b)\)", text)
+    m = re.search(r"\((\bH\b|\bS\b|\bG\b)\)", text)
     if not m:
         if text.endswith("Governor"):
             return "executive"
@@ -23,6 +23,8 @@ def house_get_actor_from_action(text):
     abbrev = m.group(1)
     if abbrev == "S":
         return "upper"
+    if abbrev == "G":
+        return "executive"
     return "lower"
 
 
