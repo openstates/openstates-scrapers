@@ -11,13 +11,18 @@ _categorizer_rules = (
         r"^(Majority )?Committee Report: Ought to Pass", ["committee-passage-favorable"]
     ),
     Rule(r"^Ought to Pass.*Refer to Finance", "referral-committee"),
-    Rule(r".*Introduced(.*) and (R|r)eferred", ["introduction", "referral-committee"]),
+    # "To Be Introduced 01/06/2027 and Referred" is posted weeks beforehand
+    Rule(
+        r"^(?!To Be ).*Introduced(.*) and (R|r)eferred",
+        ["introduction", "referral-committee"],
+    ),
     Rule(r"Proposed(.*) Amendment", "amendment-introduction"),
     Rule(r"Amendment .* Adopted", "amendment-passage"),
     Rule(r"Amendment .* Failed", "amendment-failure"),
     Rule(r"Signed by (the )?Governor", "executive-signature"),
     Rule(r"Vetoed", "executive-veto"),
-    Rule(r"^Introduced", "introduction"),
+    # "Introduced 2025-0188h" is an amendment, not the bill
+    Rule(r"^Introduced(?! \d{4}-\d{4}[hs])", "introduction"),
     Rule(r"Enrolled Adopted", "enrolled"),
     Rule(r"^Inexpedient(?!.*\bMF\b)", "failure"),
     Rule(r"^Died on Table", "failure"),
