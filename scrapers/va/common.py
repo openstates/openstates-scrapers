@@ -1,3 +1,8 @@
+import datetime
+import re
+
+import dateutil.parser
+
 # found at https://lis.virginia.gov/lis.htm
 # in the OTHER SESSIONS select box
 SESSION_SITE_IDS = {
@@ -37,3 +42,26 @@ SESSION_SITE_IDS = {
 }
 
 COMBINED_SESSIONS = {"221": ["222", "231", "232", "241", "242"]}
+
+
+def tag_introduction(bill):
+    """
+    A prefiled bill isn't introduced until it is offered in its chamber. LIS only
+    gives that date inside the prefiling action, e.g. "Prefiled and ordered
+    printed; Offered 01-14-2026 26101997D", so the prefiling is the introduction
+    only when the bill was offered by the day it was filed.
+    """
+    for prefiled in bill.actions:
+        match = re.match(
+            r"Prefiled.*?; Offered ([\d/-]+)", prefiled["description"], re.IGNORECASE
+        )
+        if not match:
+            continue
+        offered = dateutil.parser.parse(match.group(1)).date()
+        # The 2025 House opened on January 13, not January 8 as planned. The
+        # printed bills have the right date but the actions weren't updated.
+        if bill.identifier.startswith("H") and offered == datetime.date(2025, 1, 8):
+            offered = datetime.date(2025, 1, 13)
+        if offered <= prefiled["date"]:
+            prefiled["classification"].append("introduction")
+        return

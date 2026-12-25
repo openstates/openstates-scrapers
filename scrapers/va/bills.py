@@ -9,6 +9,7 @@ import urllib3
 
 from openstates.scrape import Scraper, Bill, VoteEvent
 from .actions import Categorizer
+from .common import tag_introduction
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
@@ -179,6 +180,8 @@ class VaBillScraper(Scraper):
             if row["ReferenceNumber"] and row["ReferenceNumber"].strip() != "":
                 ref_num = row["ReferenceNumber"].split(".")[0].strip()
                 self.ref_num_map[ref_num] = row["Description"]
+
+        tag_introduction(bill)
 
     def add_carryover_related_bill(self, bill: Bill):
         # Many bills are carried from one session to the next
