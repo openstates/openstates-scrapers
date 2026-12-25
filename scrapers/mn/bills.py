@@ -114,6 +114,7 @@ class MNBillScraper(SSLRetryMixin, Scraper, LXMLMixin):
             ["referral-committee"],
         ),
         ("Introduction and first reading", "introduction"),
+        ("Resolution introduced, referred to", "referral-committee"),
         ("Referred (by Chair )?to", "referral-committee"),
         ("Second reading", "reading-2"),
         (
@@ -134,7 +135,7 @@ class MNBillScraper(SSLRetryMixin, Scraper, LXMLMixin):
         ("Resolution was adopted", "passage"),
         ("(?i)^Adopted", "passage"),
         (" re-referred ", "referral-committee"),
-        ("Received from", "introduction"),
+        ("Received from", "receipt"),
     )
 
     def scrape(
@@ -578,6 +579,14 @@ class MNBillScraper(SSLRetryMixin, Scraper, LXMLMixin):
                     if "referral-committee" in action_type and len(committee) > 0:
                         bill_action["committees"] = committee[0]
                     break
+
+            # Resolutions read just "Introduction" in the Senate and "Resolution
+            # introduced, referred to" in the House. A concurrent resolution gets
+            # one in each chamber, so only tag the chamber it started in.
+            if re.match("Introduction$|Resolution introduced", action_text) and (
+                bill.identifier[0] == ("S" if current_chamber == "upper" else "H")
+            ):
+                action_type = ["introduction"] + ([action_type] if action_type else [])
 
             if extra:
                 action_text += " " + extra
