@@ -191,6 +191,16 @@ class TXBillScraper(Scraper):
             action_attr = self.categorizer.categorize(desc)
             atype = action_attr["classification"]
 
+            # The legislative glossary defines "filed" as introduced. Senate filings
+            # always list their receipt by the secretary, but not always "Filed".
+            filed = "Received by the Secretary" if chamber == "upper" else "Filed"
+            if (
+                actor == chamber
+                and desc.startswith(filed)
+                and not any("introduction" in a["classification"] for a in bill.actions)
+            ):
+                atype = [*atype, "introduction"]
+
             act = bill.add_action(
                 action.findtext("description"),
                 act_date,
