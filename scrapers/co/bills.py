@@ -391,7 +391,9 @@ class COBillScraper(Scraper, LXMLMixin):
                     bill=bill,
                     classification=(
                         "amendment"
-                        if re.match(r"AMD(?:\s|$)", motion_label, re.IGNORECASE)
+                        if re.match(
+                            r"(?:AMD|AMEND)(?:\s|$)", motion_label, re.IGNORECASE
+                        )
                         else "passage"
                     ),
                 )
