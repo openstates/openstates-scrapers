@@ -7,7 +7,7 @@ import re
 # The "type" denotes whether regex or a simple string comparison should be used in categorize_action()
 _actions = {
     # Bill is introduced or prefiled
-    "^introduced$": {"type": "regex", "mappings": ["introduction"]},
+    r"^(\([hs]\) )?introduced$": {"type": "regex", "mappings": ["introduction"]},
     # Bill has passed a chamber, a bill has undergone its third (or final) reading
     "3rd reading passed": {"type": "compare", "mappings": ["passage", "reading-3"]},
     "^resolution adopted": {"type": "regex", "mappings": ["passage"]},
