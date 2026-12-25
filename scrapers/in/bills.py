@@ -401,6 +401,7 @@ class INBillScraper(Scraper):
                 actions = []
 
             committee_name_match_regex = r"committee on (.*?)( pursuant to|$)"
+            introduced = False
             for action in actions:
                 action_desc = action["description"]
 
@@ -447,6 +448,17 @@ class INBillScraper(Scraper):
                 # Mark passage if adopted during reading
                 if "adopted" in action_desc_lower and reading:
                     action_type.append("passage")
+
+                # Introduced at first reading in the origin chamber. The API's own
+                # "introduced" date on versions is blank for most resolutions and
+                # can fall days before any chamber action.
+                if (
+                    not introduced
+                    and "reading-1" in action_type
+                    and action_chamber == original_chamber
+                ):
+                    action_type.append("introduction")
+                    introduced = True
 
                 # Identify related committee
                 committee_matches = re.search(
