@@ -22,7 +22,8 @@ ACTION_CLASSIFIERS = (
         ["committee-passage", "reading-3", "passage"],
     ),
     ("From committee: .+? pass", ["committee-passage"]),
-    (r"Prefiled\.\s*Referred", ["introduction", "referral-committee"]),
+    (r"Prefiled\.", ["filing"]),
+    (r"Prefiled\.\s*Referred", ["referral-committee"]),
     ("Read first time. Referred", ["reading-1", "referral-committee"]),
     ("Read first time.", ["reading-1"]),
     ("Read second time.", ["reading-2"]),
@@ -319,6 +320,16 @@ class BillTabDetail(Utf8HtmlMixin, HtmlPage):
             # sometimes NV returns multiple actions in the same posting
             # so don't break here
             action_type = action_type + atype
+
+        # The first reading in the house of origin is the introduction. Bills
+        # returned from a past session (e.g. "AB 383-82") aren't introduced again.
+        if (
+            re.search(r"Read first time|Resolution read", action, re.IGNORECASE)
+            and actor == ("upper" if bill.identifier.startswith("S") else "lower")
+            and "-" not in bill.identifier
+            and not any("introduction" in a["classification"] for a in bill.actions)
+        ):
+            action_type = action_type + ["introduction"]
 
         if not action_type:
             action_type = None
