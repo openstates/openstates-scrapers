@@ -1,7 +1,10 @@
 from openstates.scrape import Scraper, VoteEvent
 from openstates.exceptions import EmptyScrape
 
-API = "https://public.senado.evotepr.com/api"
+_hosts = {
+    "upper": "senado.evotepr.com",
+    "lower": "camara.evotepr.com",
+}
 
 _measure_types = {
     "P. del S.": "PS",
@@ -24,31 +27,39 @@ _vote_types = {
 
 
 class PRVoteScraper(Scraper):
-    # Senate roll calls from its e-vote reports app,
-    # https://votaciones.senado.evotepr.com/measures
+    # roll calls from each chamber's e-vote reports app,
+    # https://votaciones.senado.evotepr.com/measures and
+    # https://votaciones.camara.evotepr.com/measures
     def scrape(self, chamber=None, session=None):
-        # only the Senate publishes roll calls
-        if chamber and chamber != "upper":
-            raise EmptyScrape
+        # the House has none before 2013
+        if session < "2013":
+            if chamber == "lower":
+                raise EmptyScrape
+            chamber = "upper"
+        for chamber in [chamber] if chamber else _hosts:
+            yield from self.scrape_chamber(session, chamber)
 
-        assemblies = self.get(f"{API}/assemblies?loadLastDate=true").json()
+    def scrape_chamber(self, session, chamber):
+        api = f"https://public.{_hosts[chamber]}/api"
+        assemblies = self.get(f"{api}/assemblies").json()
+        # ids differ between the chambers
         assembly = next(
             a["idAssembly"] for a in assemblies if a["startDate"][:4] == session[:4]
         )
         measures = self.post(
-            f"{API}/reports/measures", json={"filter": {"assemblyId": assembly}}
+            f"{api}/reports/measures", json={"filter": {"assemblyId": assembly}}
         ).json()
         ids = [m["id"] for m in measures]
         # the API times out returning a whole session's votes at once
         for i in range(0, len(ids), 200):
             batch = self.post(
-                f"{API}/reports/measures?loadVotes=true",
+                f"{api}/reports/measures?loadVotes=true",
                 json={"filter": {"measureIds": ids[i : i + 200]}},
             ).json()
             for measure in batch:
-                yield from self.scrape_vote(session, measure)
+                yield from self.scrape_vote(session, chamber, measure)
 
-    def scrape_vote(self, session, measure):
+    def scrape_vote(self, session, chamber, measure):
         code = _measure_types.get(measure["measureType"])
         # measureName can name two measures voted together, e.g. "1173 y 1183"
         if not code or not measure["measureName"].isdigit():
@@ -70,7 +81,7 @@ class PRVoteScraper(Scraper):
             if x.strip()
         )
         vote = VoteEvent(
-            chamber="upper",
+            chamber=chamber,
             # every vote is timestamped 12:xx UTC; only the date is real
             start_date=measure["date"][:10],
             motion_text=motion,
@@ -80,7 +91,9 @@ class PRVoteScraper(Scraper):
             bill=f"{code}{int(measure['measureName']):04d}",
             bill_chamber="lower" if code.endswith("C") else "upper",
         )
-        vote.dedupe_key = f"{API}/reports/measures#{measure['id']}"
+        vote.dedupe_key = (
+            f"https://public.{_hosts[chamber]}/api/reports/measures#{measure['id']}"
+        )
         vote.set_count("yes", measure["inFavor"])
         vote.set_count("no", measure["against"])
         vote.set_count("abstain", measure["abstention"])
@@ -89,5 +102,5 @@ class PRVoteScraper(Scraper):
             # names are "Last,  First"
             last, _, first = v["name"].partition(",")
             vote.vote(_vote_types[v["vote"]], f"{first.strip()} {last.strip()}")
-        vote.add_source("https://votaciones.senado.evotepr.com/measures")
+        vote.add_source(f"https://votaciones.{_hosts[chamber]}/measures")
         yield vote
