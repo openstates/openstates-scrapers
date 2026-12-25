@@ -19,7 +19,7 @@ _categorizers = {
     "passed": "passage",
     "referred to committee": "referral-committee",
     "reported": "committee-passage",
-    "received": "introduction",
+    "received": "receipt",
     "presented to governor": "executive-receipt",
     "presented to the governor": "executive-receipt",
     "approved by governor": "executive-signature",
