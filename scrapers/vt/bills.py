@@ -274,6 +274,28 @@ class VTBillScraper(Scraper, LXMLMixin):
                 else:
                     action_type = None
 
+                # Resolutions are often read and put on the calendar, or adopted, when
+                # offered.
+                # Concurrent ones aren't read: they go on the calendar the day
+                # they are introduced (Joint Rule 16b).
+                if (
+                    actor == bill_chamber
+                    and "resolution" in bill_type
+                    and re.match(
+                        r"read (&|and) (placed on calendar|adopted)"
+                        r"|on consent calendar|adopted per joint rule"
+                        r"|resolutions for adoption",
+                        action["FullStatus"],
+                        re.IGNORECASE,
+                    )
+                    and not any(
+                        "introduction" in a["classification"] for a in bill.actions
+                    )
+                ):
+                    if isinstance(action_type, str):
+                        action_type = [action_type]
+                    action_type = [*(action_type or []), "introduction"]
+
                 # Manual fix for data error in
                 # https://legislature.vermont.gov/bill/status/2020/H.511
                 action["StatusDate"] = action["StatusDate"].replace("/0209", "/2019")
