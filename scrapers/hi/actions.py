@@ -11,7 +11,6 @@ rules = (
         ["reading-2", "referral-committee"],
     ),
     Rule(".* that the measure be PASSED", "committee-passage-favorable"),
-    Rule("Received from (House|Senate)", "introduction"),
     Rule("Floor amendment .* offered", "amendment-introduction"),
     Rule("Floor amendment adopted", "amendment-passage"),
     Rule("Floor amendment failed", "amendment-failure"),
