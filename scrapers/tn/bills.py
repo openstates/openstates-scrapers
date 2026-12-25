@@ -58,6 +58,34 @@ def actions_from_table(bill, actions_table):
         )
 
 
+def tag_resolution_introduction(bill, chamber):
+    """
+    Some resolutions have no separate introduction action. "R/S Intro., adopted"
+    is both in one step. Otherwise tag the first referral only if it was made the
+    day the resolution was filed, since the introduction can't have been any
+    other day. Resolutions that go straight to the floor get their first floor
+    action.
+    """
+    origin = [a for a in bill.actions if f'"{chamber}"' in a["organization_id"]]
+    if any("introduction" in a["classification"] for a in origin):
+        return
+    filed = [a["date"] for a in origin if a["description"].startswith("Filed for")]
+    for a in origin:
+        if a["description"].startswith("R/S Intro.") or (
+            a["date"] in filed
+            and a["description"].startswith("Refer to Senate Calendar")
+        ):
+            a["classification"].append("introduction")
+            return
+    for a in origin:
+        if re.match(
+            r"(Rules Suspended, |R/S )?Adopted|Placed on Senate Consent Calendar",
+            a["description"],
+        ):
+            a["classification"].append("introduction")
+            return
+
+
 # Map the OpenStates chamber identifier to TN bill prefixes for that chamber
 CHAMBER_TO_PREFIXES = {
     # Senate Bill, Senate Joint Resolution, Senate Resolution
@@ -279,6 +307,8 @@ class TNBillScraper(Scraper):
         yield from self.scrape_vote_events(bill, page, bill_url)
 
         bill.actions.sort(key=lambda a: a["date"])
+        if "resolution" in bill_type:
+            tag_resolution_introduction(bill, primary_chamber)
         yield bill
 
     def scrape_vote_events(self, bill, page, link):
