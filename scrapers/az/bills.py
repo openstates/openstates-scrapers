@@ -61,6 +61,14 @@ class AZBillScraper(Scraper):
         bill.add_source(bill_url)
 
         bill.actions = sorted(bill.actions, key=lambda action: action["date"])
+        # Some resolutions go straight to the floor without a first reading
+        if bill.classification != ["bill"] and not any(
+            "introduction" in a["classification"] for a in bill.actions
+        ):
+            for action in bill.actions:
+                if "filing" not in action["classification"]:
+                    action["classification"].append("introduction")
+                    break
 
         yield bill
 
@@ -180,6 +188,13 @@ class AZBillScraper(Scraper):
         for status in page["BillStatusAction"]:
             self.action_from_struct(bill, status)
 
+        # The legislature's glossary says introduction is "formally accomplished
+        # when the measure is first read on the floor". The API's DateIntroduced
+        # is the filing date, before the session for prefiled bills.
+        origin_first_reading = (
+            self.chamber_map_rev_eng[self.chamber_map[self_chamber]] + "1st"
+        )
+
         for action in utils.action_map:
             if page[action] and utils.action_map[action]["name"] != "":
                 # sometimes instead of a date they placeholder with True
@@ -193,11 +208,15 @@ class AZBillScraper(Scraper):
                         cleaned_date, "%Y-%m-%dT%H:%M:%S"
                     ).strftime("%Y-%m-%d")
 
+                    classification = utils.action_map[action]["action"]
+                    if action.startswith(origin_first_reading):
+                        classification = classification + ["introduction"]
+
                     bill.add_action(
                         chamber=self.actor_from_action(bill, action, self_chamber),
                         description=utils.action_map[action]["name"],
                         date=action_date,
-                        classification=utils.action_map[action]["action"],
+                        classification=classification,
                     )
                 except (ValueError, TypeError):
                     self.info(
