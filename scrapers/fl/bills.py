@@ -183,7 +183,7 @@ class BillList(HtmlListPage):
 
         # non-unique options
         if len(set(next_urls)) > 1:
-            raise PaginationError("get_next_page returned multiple links: {next_urls}")
+            raise PaginationError(f"get_next_page returned multiple links: {next_urls}")
 
         return URL(f"{next_urls[0]}", verify=False)
 
