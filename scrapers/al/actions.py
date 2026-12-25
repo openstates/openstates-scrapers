@@ -31,9 +31,12 @@ _categorizer_rules = (
     Rule("Joint Rule 11", ["introduction", "passage"]),
     Rule("Lost in", "failure"),
     Rule("Favorable from", "committee-passage-favorable"),
-    # Signature event does not appear to be listed as a specific action
-    Rule("Assigned Act No", "executive-signature"),
-    Rule("Enacted", "became-law"),
+    Rule("Pending with Executive Amendment", "amendment-introduction"),
+    # the history has also spelled it "Pocket Vote"
+    Rule("Pocket (Veto|Vote)", "executive-veto"),
+    # unsigned acts and constitutional amendments get act numbers too, see
+    # scrape_act for the governor's decision
+    Rule("(Assigned Act No|Enacted)", "became-law"),
 )
 
 
