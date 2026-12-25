@@ -463,6 +463,7 @@ class BillDetail(HtmlPage):
 
     def process_history(self):
         hist_table = self.root.xpath("//div[@id = 'tabBodyBillHistory']//table")[0]
+        house_introduced = False
 
         for tr in hist_table.xpath("tbody/tr"):
             date = tr.xpath("string(td[1])")
@@ -485,6 +486,17 @@ class BillDetail(HtmlPage):
 
                 action_attr = self.categorizer.categorize(action)
                 atype = action_attr["classification"]
+
+                # The House has no "Introduced" action, a bill's first
+                # reading there is its introduction
+                if (
+                    not house_introduced
+                    and chamber == "lower"
+                    and self.input.identifier.startswith("H")
+                    and re.match(r"1st Reading|Read 1st time", action)
+                ):
+                    atype.append("introduction")
+                    house_introduced = True
 
                 self.input.add_action(
                     action,
