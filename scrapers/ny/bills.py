@@ -384,6 +384,9 @@ class NYBillScraper(Scraper):
             action_date = action_datetime.date()
             action_description = action["text"]
             types, _ = NYBillScraper.categorizer.categorize(action_description)
+            # a bill is referred on introduction; later referrals are not one
+            if not bill.actions:
+                types.append("introduction")
 
             action_instance = bill.add_action(
                 action_description,
