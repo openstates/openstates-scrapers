@@ -33,6 +33,8 @@ rules = (
     Rule(r"Read first time by title", "reading-1"),
     Rule(r"Read second time by title", "reading-2"),
     Rule(r"Received from", "receipt"),
+    # Only Senate instruments have these; the House's are tagged in bills.py
+    Rule(r"Introduced in the Senate|^Substitute for Senate Bill", "introduction"),
 )
 
 
