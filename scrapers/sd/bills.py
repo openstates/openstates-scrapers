@@ -157,11 +157,12 @@ class SDBillScraper(Scraper, LXMLMixin):
             # tried to replicate site logic found in Bill.html on source site
             full_action = [action_text]
             atypes = []
-            if action_text.startswith("First read"):
+            # "First read in House and referred to" or "First Reading House"
+            if action_text.lower().startswith("first read"):
                 atypes.append("introduction")
                 atypes.append("reading-1")
 
-            if action_text == "Do Pass":
+            if action_text in ("Do Pass", "Do Pass Amended"):
                 if action["ActionCommittee"] is not None and re.match(
                     r"(Senate|House of Representatives)",
                     action["ActionCommittee"]["Name"],
