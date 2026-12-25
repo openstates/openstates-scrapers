@@ -59,7 +59,7 @@ _categorizer_rules = (
     ),
     Rule(["passed over veto"], ["veto-override-passage"]),
     Rule(["Read third"], ["reading-3"]),
-    Rule(["Bill Filed"], ["introduction"]),
+    Rule(["Bill Filed"], ["filing"]),
     Rule(["Amendment #\\S+ rejected"], ["amendment-failure"]),
     Rule(["laid aside"], ["amendment-deferral"]),
     Rule(["Amendment \\(#\\d+\\) rejected"], ["amendment-failure"]),
