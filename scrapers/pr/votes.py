@@ -82,6 +82,11 @@ class PRVoteScraper(Scraper):
             )
             if x.strip()
         )
+        # "Informe Parcial" and "Informe Final" votes receive a committee's
+        # investigation report on an already adopted resolution
+        is_report = code in ("RS", "RC", "RKS", "RKC") and re.search(
+            r"Parcial|Final", measure["measureReference"]
+        )
         for number in name.split(" y "):
             vote = VoteEvent(
                 chamber=chamber,
@@ -89,7 +94,7 @@ class PRVoteScraper(Scraper):
                 start_date=measure["date"][:10],
                 motion_text=motion,
                 result="pass" if measure["measureStatus"] == "approved" else "fail",
-                classification="passage",
+                classification=[] if is_report else "passage",
                 legislative_session=session,
                 bill=f"{code}{int(number):04d}",
                 bill_chamber="lower" if code.endswith("C") else "upper",
