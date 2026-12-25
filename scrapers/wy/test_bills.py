@@ -1,6 +1,3 @@
-import re
-
-
 def test_wy_determine_vote_result_supermajority_failures():
     from scrapers.wy.bills import WYBillScraper
 

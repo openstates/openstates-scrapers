@@ -512,3 +512,41 @@ class WYBillScraper(Scraper, LXMLMixin):
             # everything from the enacting clause onward.
             match = re.search(r"(?:AN ACT|A JOINT RESOLUTION).*", text)
             return match.group(0).strip() if match else None
+
+        return match.group(1).strip()
+
+    def extract_summary(self, summary_html):
+        """Pull the plain-language summary out of the summary HTML.
+
+        The summary HTML is a form with several labeled fields; the descriptive
+        text lives under the "Summary/Major Elements:" label. We also drop the
+        boilerplate disclaimer that the Legislative Service Office appends.
+        """
+        text = self._html_to_text(summary_html)
+        if not text:
+            return None
+
+        match = re.search(r"Summary/Major Elements:\s*(.*)", text)
+        if not match:
+            return None
+
+        summary = match.group(1).strip()
+        # Remove the trailing LSO disclaimer if present.
+        summary = re.split(
+            r"\s*The above summary is not an official publication",
+            summary,
+        )[0].strip()
+        return summary or None
+
+    def parse_local_date(self, date_str):
+        # provided dates are ISO 8601, but in mountain time
+        # and occasionally have fractional time at the end
+        if "." not in date_str:
+            date_str = date_str + ".0"
+
+        date_obj = datetime.datetime.strptime(date_str, "%Y-%m-%dT%H:%M:%S.%f")
+        # Truncate microseconds; schema limits action date to 25 characters
+        date_obj = date_obj.replace(microsecond=0)
+        local_date = TIMEZONE.localize(date_obj)
+        utc_action_date = local_date.astimezone(pytz.utc)
+        return utc_action_date
