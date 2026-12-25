@@ -186,10 +186,28 @@ class NCBillScraper(Scraper):
                     break
             else:
                 atype = None
+            # filing introduces a House bill (House Rule 31), but a Senate bill is
+            # introduced at its first reading (Senate Rule 40)
+            if chamber == "upper" and actor == "upper":
+                if action == "Filed":
+                    atype = "filing"
+                elif action == "Passed 1st Reading":
+                    atype = ["introduction", "reading-1"]
             if act_date is not None:
                 bill.add_action(action, act_date, chamber=actor, classification=atype)
 
             self.add_action_documents(bill, row, action)
+
+        # Senate bills in these years list no first reading, only the referral made at
+        # it (Senate Rules 40 and 43). The page lists the newest action first.
+        if chamber == "upper" and "2003" <= session[:4] <= "2010":
+            for a in reversed(bill.actions):
+                if '"upper"' in a["organization_id"] and a["description"].startswith(
+                    ("Ref ", "Passed 1st Reading")
+                ):
+                    if "introduction" not in a["classification"]:
+                        a["classification"].append("introduction")
+                    break
 
         # TODO: Fix vote scraper
         for row in doc.xpath("//h6[@id='vote-header']"):
