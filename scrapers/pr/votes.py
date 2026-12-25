@@ -1,3 +1,4 @@
+import re
 from openstates.scrape import Scraper, VoteEvent
 from openstates.exceptions import EmptyScrape
 
@@ -61,8 +62,9 @@ class PRVoteScraper(Scraper):
 
     def scrape_vote(self, session, chamber, measure):
         code = _measure_types.get(measure["measureType"])
-        # measureName can name two measures voted together, e.g. "1173 y 1183"
-        if not code or not measure["measureName"].isdigit():
+        # measureName can name measures voted together, e.g. "1173 y 1183"
+        name = measure["measureName"].strip()
+        if not code or not re.fullmatch(r"\d+( y \d+)*", name):
             self.warning(
                 "Skipping vote on %s %s",
                 measure["measureType"],
@@ -80,27 +82,26 @@ class PRVoteScraper(Scraper):
             )
             if x.strip()
         )
-        vote = VoteEvent(
-            chamber=chamber,
-            # every vote is timestamped 12:xx UTC; only the date is real
-            start_date=measure["date"][:10],
-            motion_text=motion,
-            result="pass" if measure["measureStatus"] == "approved" else "fail",
-            classification="passage",
-            legislative_session=session,
-            bill=f"{code}{int(measure['measureName']):04d}",
-            bill_chamber="lower" if code.endswith("C") else "upper",
-        )
-        vote.dedupe_key = (
-            f"https://public.{_hosts[chamber]}/api/reports/measures#{measure['id']}"
-        )
-        vote.set_count("yes", measure["inFavor"])
-        vote.set_count("no", measure["against"])
-        vote.set_count("abstain", measure["abstention"])
-        vote.set_count("absent", measure["absent"])
-        for v in measure["votes"]:
-            # names are "Last,  First"
-            last, _, first = v["name"].partition(",")
-            vote.vote(_vote_types[v["vote"]], f"{first.strip()} {last.strip()}")
-        vote.add_source(f"https://votaciones.{_hosts[chamber]}/measures")
-        yield vote
+        for number in name.split(" y "):
+            vote = VoteEvent(
+                chamber=chamber,
+                # every vote is timestamped 12:xx UTC; only the date is real
+                start_date=measure["date"][:10],
+                motion_text=motion,
+                result="pass" if measure["measureStatus"] == "approved" else "fail",
+                classification="passage",
+                legislative_session=session,
+                bill=f"{code}{int(number):04d}",
+                bill_chamber="lower" if code.endswith("C") else "upper",
+            )
+            vote.dedupe_key = f"https://public.{_hosts[chamber]}/api/reports/measures#{measure['id']}-{number}"
+            vote.set_count("yes", measure["inFavor"])
+            vote.set_count("no", measure["against"])
+            vote.set_count("abstain", measure["abstention"])
+            vote.set_count("absent", measure["absent"])
+            for v in measure["votes"]:
+                # names are "Last,  First"
+                last, _, first = v["name"].partition(",")
+                vote.vote(_vote_types[v["vote"]], f"{first.strip()} {last.strip()}")
+            vote.add_source(f"https://votaciones.{_hosts[chamber]}/measures")
+            yield vote
