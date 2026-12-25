@@ -418,6 +418,23 @@ class WYBillScraper(Scraper, LXMLMixin):
                 names.append(token)
         return names
 
+    _FAILED_ACTION_RE = re.compile(
+        r"\b(failed|did not override|did not pass|did not adopt|did not concur|did not consider|rejected|defeated)\b",
+        re.IGNORECASE,
+    )
+
+    @classmethod
+    def _determine_vote_result(cls, vote_json):
+        """Determine vote pass/fail from the action text when it explicitly
+        records failure (e.g. supermajority veto overrides or budget-session
+        introductions where yes > no still fails), falling back to tally."""
+        action = vote_json.get("action") or ""
+        if cls._FAILED_ACTION_RE.search(action):
+            return "fail"
+        return (
+            "pass" if vote_json["yesVotesCount"] > vote_json["noVotesCount"] else "fail"
+        )
+
     def scrape_vote(self, bill, vote_json, session):
 
         if vote_json["amendmentNumber"]:
@@ -425,9 +442,7 @@ class WYBillScraper(Scraper, LXMLMixin):
         else:
             motion = vote_json["action"]
 
-        result = (
-            "pass" if vote_json["yesVotesCount"] > vote_json["noVotesCount"] else "fail"
-        )
+        result = self._determine_vote_result(vote_json)
 
         v = VoteEvent(
             chamber=self.chamber_abbrev_map[vote_json["chamber"]],
