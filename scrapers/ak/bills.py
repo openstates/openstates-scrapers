@@ -68,7 +68,7 @@ class AKBillScraper(Scraper):
             bill_id = bill_link.text.replace(" ", "")
             bill_type = bill_types[bill_abbr[1:]]
             bill_url = bill_link.get("href").replace(" ", "")
-            if bill_abbr in ["SB", "SR", "SCR", "SJR"]:
+            if bill_abbr[0] == "S":
                 chamber = "upper"
             else:
                 chamber = "lower"
