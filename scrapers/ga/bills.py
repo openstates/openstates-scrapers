@@ -163,8 +163,8 @@ class GABillScraper(Scraper):
         action_code_map = {
             "HI": None,
             "SI": None,
-            "HH": ["introduction"],
-            "SH": ["introduction"],
+            "HH": ["filing"],
+            "SH": ["filing"],
             "HPF": ["filing"],
             "HDSAS": None,
             "SPF": ["filing"],
@@ -384,6 +384,7 @@ class GABillScraper(Scraper):
                         {"House": "lower", "Senate": "upper"}[committee["Type"]]
                     ].append(committee["Name"])
 
+            introduced = False
             for action in actions:
                 action_chamber = chamber_map[action["code"][0]]
 
@@ -404,6 +405,14 @@ class GABillScraper(Scraper):
                 # see https://www.legis.ga.gov/legislation/64713
                 if "veto" in action["action"].lower():
                     action_types = ["executive-veto"]
+
+                # A bill is introduced at its first reading, the first action after
+                # it is filed in the hopper. Some resolutions are adopted without one.
+                if not introduced and action["code"] not in ("HH", "SH", "HPF", "SPF"):
+                    introduced = True
+                    # HWREC and SWREC: withdrawn before being read
+                    if not action["code"].endswith("WREC"):
+                        action_types = (action_types or []) + ["introduction"]
 
                 committees = []
                 if action_types and any(("committee" in x for x in action_types)):
