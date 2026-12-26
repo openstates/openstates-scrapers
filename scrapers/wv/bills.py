@@ -188,7 +188,8 @@ class WVBillScraper(Scraper):
         # Add cosponsors.
         if values.get("SPONSORS:"):
             sponsors = strip_sponsors("", values["SPONSORS:"])
-            sponsors = re.split(r", (?![A-Z]\.)", sponsors)
+            # initials may lack the period: "Ward, B, Ward, G."
+            sponsors = re.split(r", (?![A-Z](?:\.|,|$))", sponsors)
             for name in sponsors:
                 name = name.strip(", \n\r")
                 if name:
