@@ -112,6 +112,16 @@ class Vermont(State):
             "end_date": "2026-05-29",
             "active": True,
         },
+        {
+            "_scraped_name": "2027-2028 Session",
+            "classification": "primary",
+            "identifier": "2027-2028",
+            "name": "2027-2028 Regular Session",
+            "start_date": "2027-01-06",
+            # TODO: update end_date
+            "end_date": "2028-05-26",
+            "active": False,
+        },
     ]
     ignored_scraped_sessions = [
         "2020 Training Session",
