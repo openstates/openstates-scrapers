@@ -33,6 +33,7 @@ class ORBillScraper(Scraper):
         (".*Presession Released to the Public.*", ["filing"]),
         (".*Introduction and first reading.*", ["introduction", "reading-1"]),
         (".*First reading.*", ["introduction", "reading-1"]),
+        (".*measure introduced", ["introduction"]),
         (".*Second reading.*", ["reading-2"]),
         (".*Referred to .*", ["referral-committee"]),
         (".*Assigned to Subcommittee.*", ["referral-committee"]),
