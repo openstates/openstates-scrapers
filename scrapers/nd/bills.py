@@ -13,7 +13,11 @@ class BillList(JsonPage):
     categorizer = NDCategorizer()
     member_name_re = re.compile(r"^(Sen\.|Rep\.)\s*(.+),\s(.+)")
     comm_name_re = re.compile(r"^(House|Senate)\s*(.+)")
-    version_name_re = re.compile(r"introduced|engrossment|enrollment")
+    # a bill amended by the second chamber without an engrossment is listed as
+    # "HOUSE BILL NO. 1080 with Senate Amendments"
+    version_name_re = re.compile(
+        r"introduced|engrossment|enrollment|(bill|resolution) no\. \d+ with"
+    )
     members_cache = {}
 
     _tz = pytz.timezone("US/Central")
