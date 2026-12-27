@@ -161,6 +161,9 @@ class SDBillScraper(Scraper, LXMLMixin):
             if action_text.lower().startswith("first read"):
                 atypes.append("introduction")
                 atypes.append("reading-1")
+            # commemorations list only the journal page where they first appear
+            elif "commemoration" in bill.classification and not bill.actions:
+                atypes.append("introduction")
 
             if action_text in ("Do Pass", "Do Pass Amended"):
                 if action["ActionCommittee"] is not None and re.match(
