@@ -114,6 +114,26 @@ def action_date(action, timestamp, journals=None):
     return posted
 
 
+def docket_page_lines(page, session, lsr, bill):
+    """A bill's docket page as Docket.txt lines, for sessions no longer in it."""
+    lines = []
+    for row in page.xpath("//tr[contains(@class, 'docket-row')]"):
+        # leave out text for screen readers ("(opens in new window)")
+        date, body, action = [
+            "".join(
+                cell.xpath(
+                    ".//text()[not(ancestor::*[contains(@class, 'visually-hidden')])]"
+                )
+            ).strip()
+            for cell in row.xpath("./td")
+        ]
+        action = re.sub(r"[\r\n|]+", " ", action)
+        lines.append(
+            f"{session}|{lsr}|{date} 12:00:00 AM|{bill.identifier}|{body}|{action}|"
+        )
+    return lines
+
+
 def unmark_referred_passage(actions):
     """
     A House floor vote on an Ought to Pass report that is then referred to
@@ -211,6 +231,8 @@ class NHBillScraper(Scraper):
             try_num += 1
 
         docket_page = lxml.html.fromstring(docket_content)
+        if self.from_legacy_pages:
+            self.docket_lines += docket_page_lines(docket_page, session, lsr, bill)
         version_elems = docket_page.xpath(
             "//table[contains(@class, 'docket-table')]//a[contains(@href, 'billtext.aspx') or contains(@href, 'billText.aspx')]"
         )
@@ -482,6 +504,7 @@ class NHBillScraper(Scraper):
         self.versions_by_lsr = {}  # mapping of bill ID to lsr
         self.amendments_by_lsr = {}
         self.from_legacy_pages = False
+        self.docket_lines = []
 
         # pre load the mapping table of LSR -> version id
         self.scrape_version_ids()
@@ -670,7 +693,10 @@ class NHBillScraper(Scraper):
                     self.warning("Error, can't find person %s" % employee)
 
         # actions
-        action_lines = self.get_dump("Docket.txt").split("\n")
+        if self.from_legacy_pages:
+            action_lines = self.docket_lines
+        else:
+            action_lines = self.get_dump("Docket.txt").split("\n")
         journals = journal_dates(
             line.split("|")[5]
             for line in action_lines
@@ -779,17 +805,17 @@ class NHBillScraper(Scraper):
 
     def scrape_bills_from_legacy_pages(self, chamber, session):
         """
-        The bulk dump only carries the current year's bills, sponsors and roll
-        calls, but Docket.txt keeps the prior year's actions, so a past
-        session's bills are listed from it and filled in from the legacy pages.
+        The bulk dump only carries the current year, so a past session's bills
+        are listed from the search results and filled in from the legacy pages.
         """
         self.from_legacy_pages = True
         self.lsrs_with_roll_calls = set()
         bill_ids = {}
-        for line in self.get_dump("Docket.txt").split("\n"):
-            line = line.replace("\ufeff", "").split("|")
-            if len(line) == 7 and line[0] == session:
-                bill_ids[line[1]] = line[3].strip()
+        _, results = self.get_legacy_page(f"results.aspx?txtsessionyear={session}")
+        for heading in results.xpath(f"//h3[starts-with(@id, 'bill-{session}-')]"):
+            lsr = heading.get("id").rsplit("-", 1)[1].zfill(4)
+            # "HB1065-FN": the suffix marks a fiscal note, not the bill number
+            bill_ids[lsr] = heading.text_content().strip().split("-")[0]
 
         for lsr, bill_id in bill_ids.items():
             # CACRs can start in either chamber, so check the page
