@@ -41,6 +41,8 @@ LOCAL_CALENDAR_BILL_REGEX = re.compile(
 
 NAY_NAMES_REGEX = re.compile(r"[\"“]Nay[\"”]\s+([^()\"“]+)")
 
+SAME_ROLL_REGEX = re.compile(r"same as (?:the )?previous roll", re.IGNORECASE)
+
 PASSAGE_MOTION_REGEX = re.compile(
     r"(final )?passage|adoption|concur in the|adopt the conference committee report"
 )
@@ -730,7 +732,23 @@ def record_votes_with_yeas(root, session, chamber, claimed_paragraphs, speaker=N
     vote_elements = root.xpath("//div{}".format("".join(vote_selectors)))
     maybe_votes = [MaybeVote(el) for el in vote_elements]
 
+    previous_roll = None
     for mv in maybe_votes:
+        # skip the "Yeas: Alvarado, ..." name lists, which aren't votes themselves
+        if mv.yeas is None or mv.nays is None or mv.is_other_chamber_report:
+            continue
+
+        # "Yeas 18, Nays 8. (Same as previous roll call)" lists no names; they
+        # are under the roll before it, which may not be on a bill
+        roll = mv
+        if (
+            previous_roll is not None
+            and SAME_ROLL_REGEX.search(mv.text)
+            and (mv.yeas, mv.nays) == (previous_roll.yeas, previous_roll.nays)
+        ):
+            roll = previous_roll
+        previous_roll = roll
+
         if not mv.is_valid:
             continue
 
@@ -759,22 +777,23 @@ def record_votes_with_yeas(root, session, chamber, claimed_paragraphs, speaker=N
         v.set_count("no", mv.nays or 0)
         v.set_count("not voting", mv.present or 0)
 
-        v.set_count("absent", len(mv.votes["absent"]))
-        v.set_count("excused", len(mv.votes["excused"]))
+        member_votes = roll.votes
+        v.set_count("absent", len(member_votes["absent"]))
+        v.set_count("excused", len(member_votes["excused"]))
 
-        for each in mv.votes["yeas"]:
+        for each in member_votes["yeas"]:
             each = clean_vote_name(each, speaker)
             v.yes(each)
-        for each in mv.votes["nays"]:
+        for each in member_votes["nays"]:
             each = clean_vote_name(each, speaker)
             v.no(each)
-        for each in mv.votes["present"]:
+        for each in member_votes["present"]:
             each = clean_vote_name(each, speaker)
             v.vote("not voting", each)
-        for each in mv.votes["absent"]:
+        for each in member_votes["absent"]:
             each = clean_vote_name(each, speaker)
             v.vote("absent", each)
-        for each in mv.votes["excused"]:
+        for each in member_votes["excused"]:
             each = clean_vote_name(each, speaker)
             v.vote("excused", each)
 
@@ -1075,7 +1094,7 @@ class TXVoteScraper(Scraper):
         counts = ",".join(
             "{}:{}".format(count["option"], count["value"])
             for count in sorted(vote.counts, key=lambda count: count["option"])
-            # a "(Same as previous roll call)" paragraph lists no absentees
+            # a repeated description of a vote may list no absentees
             if count["option"] != "absent"
         )
         return "#".join(
