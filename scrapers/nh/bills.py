@@ -862,6 +862,10 @@ class NHBillScraper(Scraper):
             )
             for row in page.xpath("//table//tr[td]"):
                 details = row.xpath(".//a[contains(@href, 'rcdetails')]/@href")[0]
+                # a carried-over bill also lists last year's roll calls, which
+                # belong to last session and reuse this session's vote numbers
+                if f"sy={session}&" not in details:
+                    continue
                 date, vote_num, motion, yeas, nays = [
                     " ".join(cell.text_content().split())
                     for cell in row.xpath("./td")[1:6]
