@@ -1,7 +1,10 @@
 from utils.actions import Rule, BaseCategorizer
 
 rules = (
-    Rule("introduced and referred", ["introduction", "referral-committee"]),
+    Rule(
+        "introduced and referred",
+        ["introduction", "reading-1", "referral-committee"],
+    ),
     Rule("rerefer to", "referral-committee"),
     Rule("do pass failed", "committee-failure"),
     Rule("2nd reading:passed", "reading-2"),
@@ -14,7 +17,6 @@ rules = (
     Rule("recommend (amend and )?do pass", "committee-passage-favorable"),
     Rule("recommend (amend and )?do not pass", "committee-passage-unfavorable"),
     Rule("received for introduction", "filing"),
-    Rule("bill number assigned", "reading-1"),
     Rule("cow:passed", "committee-passage-favorable"),
     Rule("did not consider for introduction", "deferral"),
     Rule("did not consider for cow", "committee-failure"),
