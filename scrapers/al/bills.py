@@ -263,7 +263,7 @@ class ALBillScraper(Scraper):
     # Secretary of State's act page says which it was, and when.
     # Never raises, the bill is complete without it.
     def scrape_act(self, bill: Bill, act_number: str):
-        if self.act_failures >= 3:
+        if self.act_failures >= 2:
             return
 
         year, _, number = act_number.partition("-")
@@ -271,20 +271,28 @@ class ALBillScraper(Scraper):
             "https://arc-sos.state.al.us/cgi/actdetail.mbr/detail"
             f"?page=act&year={year}&act={number}"
         )
-        # the site answers "You have exceeded the number accesses allowed"
-        # after about 70 pages in 5 minutes; one every 6 seconds is fine
-        time.sleep(max(0, self.last_act_request + 6 - time.time()))
-        self.last_act_request = time.time()
-        try:
-            content = self.get(url, timeout=30).content
-            if b"You have exceeded the number" in content:
-                raise ValueError("rate limited")
-        except Exception as e:
-            self.act_failures += 1
-            self.warning(f"No governor's decision for act {act_number}: {e!r}")
-            if self.act_failures >= 3:
-                self.warning("Skipping act pages for the rest of this scrape")
-            return
+        for retry in (True, False):
+            # the site answers "You have exceeded the number accesses allowed"
+            # after about 70 pages in 5 minutes; one every 6 seconds is fine
+            time.sleep(max(0, self.last_act_request + 6 - time.time()))
+            self.last_act_request = time.time()
+            try:
+                content = self.get(url, timeout=30).content
+                if b"You have exceeded the number" in content:
+                    raise ValueError("rate limited")
+                break
+            except Exception as e:
+                # the site has short outages, and a skipped act loses the
+                # decision saved by earlier scrapes
+                if retry:
+                    self.warning(f"Retrying act {act_number} in 5 minutes: {e!r}")
+                    time.sleep(300)
+                    continue
+                self.act_failures += 1
+                self.warning(f"No governor's decision for act {act_number}: {e!r}")
+                if self.act_failures >= 2:
+                    self.warning("Skipping act pages for the rest of this scrape")
+                return
         self.act_failures = 0
 
         # new acts can take a while to be posted
