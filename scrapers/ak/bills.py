@@ -66,6 +66,11 @@ class AKBillScraper(Scraper):
             else:
                 bill_abbr = bill_abbr[:2]
             bill_id = bill_link.text.replace(" ", "")
+            # akleg.gov once listed a test bill, HB 9050 ("An Act relating to a test.").
+            # Real numbers stay far below this, even in special sessions (HB 3001).
+            if int(re.search(r"\d+", bill_id).group()) >= 9000:
+                self.info(f"Skipping test bill {bill_id}")
+                continue
             bill_type = bill_types[bill_abbr[1:]]
             bill_url = bill_link.get("href").replace(" ", "")
             if bill_abbr in ["SB", "SR", "SCR", "SJR"]:
