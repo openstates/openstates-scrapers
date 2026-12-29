@@ -92,6 +92,37 @@ class ALBillScraper(Scraper):
                 introducedFileUrl
                 engrossedFileUrl
                 enrolledFileUrl
+                actNbr
+                history {
+                    instrumentNbr
+                    calendarDate
+                    body
+                    matter
+                    amdSub
+                    amdSubFileUrl
+                    committee
+                    rollCallNbr
+                    voteSummary {
+                        rollCallNbr
+                        yeas
+                        nays
+                        abstains
+                        passes
+                        votes {
+                            vote
+                            member { fullName }
+                        }
+                    }
+                }
+                fiscalNotes {
+                    description
+                    fileUrl
+                    sortOrder
+                }
+                birs {
+                    matter
+                    calendarDate
+                }
                 __typename
                 }
                 count
@@ -182,88 +213,15 @@ class ALBillScraper(Scraper):
         if page["data"]["instruments"]["count"] > offset:
             yield from self.scrape_bill_type(session, bill_type, offset + 50, limit)
 
-    # this is one api call to grab the actions (incl. nested vote summaries),
-    # fiscal notes, and budget isolation resolutions. In the new schema these
-    # are all fields directly on `instrument` rather than separate top-level
-    # queries (`instrumentHistories`/`fiscalNotes`/`birs` no longer exist as
-    # Query fields).
+    # history (incl. nested vote summaries), fiscal notes and budget isolation
+    # resolutions all come with the bill in the list query
     def scrape_rest(self, bill: Bill, bill_row: dict):
-
-        json_data = {
-            "query": """query billModal(
-            $sessionAbbreviation: String,
-            $instrumentNbr: String,
-            $instrumentType: InstrumentType
-            ) {
-            instrument: instrument(
-                where: {
-                sessionAbbreviation: { eq: $sessionAbbreviation }
-                instrumentNbr: { eq: $instrumentNbr }
-                instrumentType: { eq: $instrumentType }
-                }
-            ) {
-                id
-                instrumentNbr
-                currentStatus
-                shortTitle
-                introducedFileUrl
-                engrossedFileUrl
-                enrolledFileUrl
-                viewEnacted
-                actNbr
-                history {
-                instrumentNbr
-                calendarDate
-                body
-                matter
-                amdSub
-                amdSubFileUrl
-                committee
-                rollCallNbr
-                voteSummary {
-                    rollCallNbr
-                    yeas
-                    nays
-                    abstains
-                    passes
-                    votes {
-                    vote
-                    member { fullName }
-                    }
-                }
-                }
-                fiscalNotes {
-                description
-                fileUrl
-                sortOrder
-                }
-                birs {
-                matter
-                calendarDate
-                }
-                __typename
-            }
-            }
-            """,
-            "variables": {
-                "instrumentNbr": bill_row["instrumentNbr"],
-                "sessionAbbreviation": bill_row["sessionAbbreviation"],
-                "instrumentType": bill_row["instrumentType"],
-            },
-        }
-
-        page = self.post(
-            self.gql_url, headers=self.gql_headers, json=json_data, verify=False
-        )
-        page = json.loads(page.content)
-
-        instrument = page["data"]["instrument"]
-        if instrument and instrument.get("history"):
+        if bill_row["history"]:
             yield from self.scrape_actions(
-                bill, instrument["history"], bill_row, instrument["actNbr"]
+                bill, bill_row["history"], bill_row, bill_row["actNbr"]
             )
 
-        for row in (instrument or {}).get("fiscalNotes") or []:
+        for row in bill_row["fiscalNotes"] or []:
             bill.add_document_link(
                 f"Fiscal Note: {row['description']}",
                 row["fileUrl"],
@@ -271,7 +229,7 @@ class ALBillScraper(Scraper):
                 on_duplicate="ignore",
             )
 
-        for row in (instrument or {}).get("birs") or []:
+        for row in bill_row["birs"] or []:
             # So far it looks like "birs" do not have url
             if "fileUrl" in row:
                 bill.add_document_link(
@@ -381,7 +339,7 @@ class ALBillScraper(Scraper):
             bill.actions.insert(texts.index("Enacted"), bill.actions.pop())
 
     # `histories` here is now the list returned directly by
-    # `instrument.history` (see scrape_rest), not a `{data: [...]}` wrapper.
+    # `instrument.history` (see scrape_bill_type), not a `{data: [...]}` wrapper.
     # Each history row may carry a nested `voteSummary` (see scrape_vote).
     def scrape_actions(
         self, bill: Bill, histories: list, bill_row: dict, act_number: str
@@ -440,7 +398,7 @@ class ALBillScraper(Scraper):
     # NOTE: the old standalone `rollCallVotes(sessionAbbreviation, body,
     # rollCallNbr)` query no longer exists -- vote totals + individual votes
     # now come back inline as `voteSummary` on each `instrument.history` row
-    # (fetched in scrape_rest), so no extra HTTP request is needed per vote.
+    # (fetched in scrape_bill_type), so no extra HTTP request is needed per vote.
     # This method's signature/behavior is kept the same as the original
     # bills.py for minimal diff, but it now reads from `action_row["voteSummary"]`
     # instead of making a new request.
