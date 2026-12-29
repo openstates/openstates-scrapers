@@ -264,7 +264,28 @@ class MABillScraper(Scraper):
             )
 
         self.scrape_actions(bill, bill_url, page)
+        self.tag_introduction(bill)
         yield bill
+
+    def tag_introduction(self, bill):
+        # The journals list a petition as "presented" with its first referral. New
+        # drafts start with a committee report, so a later referral isn't their
+        # introduction. Orders and resolutions can go straight to the floor.
+        for i, action in enumerate(bill.actions):
+            desc = action["description"]
+            if re.match(r"(Read; and )?referred to the ", desc, re.IGNORECASE) or (
+                i == 0
+                and re.match(r"Rules suspended|Read( and adopted)?$|Adopted", desc)
+            ):
+                action["classification"].append("introduction")
+                return
+            # steps that can come before the first referral
+            if not re.match(
+                r"Senate Rule \d+.* suspended|Transmitted to the Secretary of State"
+                r"|Returned (from the Secretary of State|with memorandum)",
+                desc,
+            ):
+                return
 
     def scrape_cosponsors(self, bill, bill_url):
         # https://malegislature.gov/Bills/189/S1194/CoSponsor

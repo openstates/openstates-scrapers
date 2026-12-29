@@ -60,7 +60,11 @@ class NJBillScraper(Scraper):
             else:
                 action = "Action text not provided"
 
-            actor = "upper" if "Senate" in action else "lower"
+            if action.startswith("Introduced"):
+                # "Introduced, 1st Reading without Reference" names no chamber
+                actor = "upper" if bill.identifier.startswith("S") else "lower"
+            else:
+                actor = "upper" if "Senate" in action else "lower"
             # TODO: add action classification
             action_attr = self.categorizer.categorize(action)
             classification = action_attr["classification"]

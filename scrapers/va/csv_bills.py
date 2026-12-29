@@ -5,7 +5,7 @@ from openstates.scrape import Scraper, Bill, VoteEvent
 from collections import defaultdict
 import dateutil
 
-from .common import SESSION_SITE_IDS
+from .common import SESSION_SITE_IDS, tag_introduction
 from .actions import Categorizer
 from scrapelib import HTTPError
 
@@ -409,6 +409,8 @@ class VaCSVBillScraper(Scraper):
                     for v in self._votes[vote_id]:
                         vote.vote(v["vote_result"], v["member_id"])
                     yield vote
+
+            tag_introduction(b)
 
             # Versions
             for version in bill["text_docs"]:

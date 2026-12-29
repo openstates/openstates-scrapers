@@ -441,6 +441,9 @@ class IABillScraper(IAScraper):
                 actor = "upper"
             elif "H.J." in action or "HCS" in action:
                 actor = "lower"
+            elif action.startswith("Introduced"):
+                # Senate study bills have no journal page to tell the chamber from
+                actor = chamber
             else:
                 actor = "legislature"
 
@@ -448,6 +451,12 @@ class IABillScraper(IAScraper):
 
             action_attr = self.categorizer.categorize(action.lower())
             atype = action_attr["classification"]
+            if action.startswith("Resolution filed") and actor not in (
+                chamber,
+                "legislature",
+            ):
+                # the other chamber's resolution arriving
+                atype = ["receipt"]
 
             if action.strip() == "":
                 continue

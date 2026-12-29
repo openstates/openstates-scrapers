@@ -31,6 +31,11 @@ class ALBillScraper(Scraper):
     bill_ids = set()
     vote_keys = set()
     count = 0
+    introduction_re = re.compile(
+        r"Read for the first time|Introduced|Joint Rule 11"
+        r"|Received in the (House|Senate) and referred",
+        re.IGNORECASE,
+    )
 
     gql_headers = {
         "Accept": "*/*",
@@ -355,6 +360,25 @@ class ALBillScraper(Scraper):
                 classification="filing",
             )
 
+        # A bill is introduced by its first reading in its own house. The history
+        # words that in several ways and can repeat it, so take the row dated
+        # firstReadDate, or the earliest one.
+        introduction = min(
+            (
+                row
+                for row in histories
+                if row["body"] == bill_row["body"]
+                and self.introduction_re.match(row["matter"] or "")
+                # 2023 prefiles were logged as introduced on the day of filing
+                and row["calendarDate"] != bill_row["prefiledDate"]
+            ),
+            key=lambda row: (
+                row["calendarDate"] != bill_row["firstReadDate"],
+                row["calendarDate"],
+            ),
+            default=None,
+        )
+
         for row in histories:
             action_text = row["matter"]
 
@@ -370,6 +394,8 @@ class ALBillScraper(Scraper):
 
             action_attr = self.categorizer.categorize(row["matter"])
             action_class = action_attr["classification"]
+            if row is introduction:
+                action_class.append("introduction")
             if not row["body"] or row["body"] == "":
                 self.warning(f"No chamber for {action_text}, skipping")
                 continue

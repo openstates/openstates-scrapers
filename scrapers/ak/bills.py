@@ -173,6 +173,7 @@ class AKBillScraper(Scraper):
         # Get actions
         actions._current_comm = None
         rolls_used = Counter()
+        introduced = False
         act_rows = doc.xpath("//div[@id='tab6_4']//tr")[1:]
         for row in act_rows:
             date, journal, action = row.xpath("td")
@@ -209,12 +210,27 @@ class AKBillScraper(Scraper):
                 action = "Prefile released"
                 act_date = datetime.datetime.strptime(match.group(1), "%m/%d/%y")
 
+            # Uniform Rule 37: a bill is formally introduced at its first reading.
+            # Sponsor substitutes are read a first time again, so tag only one.
+            if not introduced and "reading-1" in atype and raw_chamber[1] == bill_id[0]:
+                atype.append("introduction")
+                introduced = True
+
             bill.add_action(
                 action,
                 chamber=act_chamber,
                 date=act_date.strftime("%Y-%m-%d"),
                 classification=atype,
             )
+
+        # Some resolutions go straight to the floor without a first reading
+        if not introduced and "resolution" in bill_type:
+            for action in bill.actions:
+                if "NOT INTRODUCED" in action["description"]:
+                    break
+                if "filing" not in action["classification"]:
+                    action["classification"].append("introduction")
+                    break
 
         # Get subjects
         for subj in doc.xpath('//a[contains(@href, "subject")]/text()'):

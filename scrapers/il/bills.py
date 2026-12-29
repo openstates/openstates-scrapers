@@ -138,7 +138,7 @@ _action_classifiers = (
     (re.compile(r"Amendment No. \d+ Tabled"), ["amendment-failure"]),
     (re.compile(r"Amendment No. \d+ Adopted"), ["amendment-passage"]),
     (re.compile(r"(Pref|F)iled with"), ["filing"]),
-    (re.compile(r"Arrived? in"), ["introduction"]),
+    (re.compile(r"Arrived? in"), ["receipt"]),
     (re.compile(r"First Reading"), ["reading-1"]),
     (re.compile(r"(Recalled to )?(Second|2nd) Reading"), ["reading-2"]),
     (re.compile(r"(Re-a|A)ssigned to"), ["referral-committee"]),
@@ -176,6 +176,18 @@ _action_classifiers = (
     (re.compile(r"Session Sine Die"), ["failure"]),
     (re.compile(r"Tabled"), ["withdrawal"]),
     (re.compile(r"Motion To Adopt"), ["passage"]),
+)
+
+# A bill is introduced by its first reading. Resolutions have no first reading
+# in the action list, so theirs is the first step after filing, which can be
+# adoption.
+_introduction_re = re.compile(
+    r"First Reading|Read in Full a First Time"
+    r"|Referred to ((House |Senate )?Rules Committee|Assignments"
+    r"|Resolutions Consent Calendar)"
+    r"|Placed on Calendar (Agreed|Order of) Resolutions"
+    r"|Resolution Adopted|Moved to Suspend Rule",
+    re.IGNORECASE,
 )
 
 _OTHER_FREQUENT_ACTION_PATTERNS_WHICH_ARE_CURRENTLY_UNCLASSIFIED = [
@@ -228,7 +240,7 @@ _archived_action_classifiers = {
     "THIRD READING": ["reading-3"],
     "THIRD READING - PASSED": ["passage", "reading-3"],
     "THIRD READING/SHORT DEBATE/PASSED": ["passage", "reading-3"],
-    "FILED": "introduction",
+    "FILED": "filing",
     "ADOPTED": "passage",
     "ASSIGNED TO COMMITTEE": "referral-committee",
 }
@@ -277,6 +289,14 @@ def _categorize_action(action):
             return atype, related_orgs
 
     return None, related_orgs
+
+
+def _is_introduction(bill, action, actor, chamber):
+    return (
+        actor == chamber
+        and _introduction_re.match(action.strip())
+        and not any("introduction" in a["classification"] for a in bill.actions)
+    )
 
 
 def chamber_slug(chamber):
@@ -497,6 +517,10 @@ class IlBillScraper(SSLRetryMixin, Scraper):
                                     break
                             else:
                                 atype = None
+                            if _is_introduction(bill, action, action_chamber, chamber):
+                                atype = (
+                                    [atype, "introduction"] if atype else "introduction"
+                                )
                             bill.add_action(
                                 action,
                                 action_date,
@@ -560,6 +584,8 @@ class IlBillScraper(SSLRetryMixin, Scraper):
 
             action = action_elem.text_content()
             classification, related_orgs = _categorize_action(action)
+            if doc_type != "AM" and _is_introduction(bill, action, actor_id, chamber):
+                classification = [*(classification or []), "introduction"]
 
             # TODO: still needs work, related_orgs doesn't seem to be catching committees
             # if related_orgs and any(c.startswith("committee") for c in classification):

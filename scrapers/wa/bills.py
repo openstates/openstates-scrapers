@@ -503,6 +503,7 @@ class WABillScraper(Scraper, LXMLMixin):
         action_year = 0
 
         became_law = False
+        introduced = False
 
         for action_list in action_lists:
             session_headers = action_list.xpath("preceding-sibling::h3")
@@ -575,6 +576,18 @@ class WABillScraper(Scraper, LXMLMixin):
 
                 temp = self.categorizer.categorize(action_text)
                 classification = temp["classification"]
+                # first reading in the chamber of origin is the introduction. Senate
+                # floor resolutions list only their adoption.
+                if (
+                    not introduced
+                    and actor == chamber
+                    and (
+                        re.match(r"(first reading|read first time)", action_text, re.I)
+                        or (not bill.actions and action_text == "Adopted.")
+                    )
+                ):
+                    classification.append("introduction")
+                    introduced = True
                 action = bill.add_action(
                     description=action_text,
                     date=action_date,

@@ -175,7 +175,8 @@ class RIBillScraper(Scraper):
         bill_subjects = ret
         return bill_subjects
 
-    def process_actions(self, actions, bill):
+    def process_actions(self, actions, bill, chamber):
+        introduced = any("Introduced" in action for action in actions)
         for action in actions:
             actor = "legislature"
 
@@ -194,6 +195,18 @@ class RIBillScraper(Scraper):
             date = dt.datetime.strptime(date, "%m/%d/%Y")
             action_attr = self.categorizer.categorize(action)
             atype = action_attr["classification"]
+
+            # Measures put on a calendar the day they come in have no "Introduced"
+            # line; that action matches the "Date Introduced" in the bill text
+            if not introduced and re.search(
+                r"Recommended for Immediate|Placed on", action
+            ):
+                atype = ["introduction"] + atype
+                actor = chamber
+            # most House resolutions pass the day they come in and list only that
+            elif len(actions) == 1 and "House read and passed" in action:
+                atype = ["introduction"] + atype
+            introduced = True
 
             bill.add_action(
                 action,
@@ -282,7 +295,7 @@ class RIBillScraper(Scraper):
                         billid
                     )
 
-                    self.process_actions(bill["actions"], b)
+                    self.process_actions(bill["actions"], b, chamber)
                     sponsors = bill["sponsors"][len("BY") :].strip()
                     sponsors = sponsors.split(",")
                     sponsors = [s.strip() for s in sponsors]

@@ -36,7 +36,6 @@ class MSBillScraper(Scraper):
         ("Amendment Withdrawn", "amendment-withdrawal"),
         ("Referred To", "referral-committee"),
         ("Rereferred To", "referral-committee"),
-        ("Transmitted To", "introduction"),
         ("Approved by Governor", "executive-signature"),
         ("Vetoed", "executive-veto"),
         ("Partially Vetoed", "executive-veto-line-item"),
@@ -300,6 +299,9 @@ class MSBillScraper(Scraper):
             # avoid duplicate votes
             seen_votes = set()
 
+            # H or S; joint resolution numbers (e.g. JR 201) don't show the chamber
+            owner = details_root.xpath("string(//MEASURE/OWNER)").strip()
+
             # Actions
             for action in details_root.xpath("//HISTORY/ACTION"):
                 # action_num  = action.xpath('string(ACT_NUMBER)').strip()
@@ -331,6 +333,18 @@ class MSBillScraper(Scraper):
                     if action.startswith(prefix):
                         atype = prefix_type
                         break
+
+                # The history has no separate action for the introduction, it
+                # starts with the referral in the chamber of origin.
+                if (
+                    atype == "referral-committee"
+                    and bill_type != "nomination"
+                    and action_desc.startswith(f"({owner})")
+                    and not any(
+                        "introduction" in a["classification"] for a in bill.actions
+                    )
+                ):
+                    atype = [atype, "introduction"]
 
                 bill.add_action(
                     action,

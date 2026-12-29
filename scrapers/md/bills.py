@@ -14,12 +14,12 @@ from openstates.scrape import Scraper, Bill
 classifiers = {
     r"Committee Amendment .+? Adopted": "amendment-passage",
     r"Favorable": "committee-passage-favorable",
-    r"First Reading": "referral-committee",
+    r"First Reading": ["introduction", "referral-committee"],
     r"Floor (Committee )?Amendment\s?\(.+?\)$": "amendment-introduction",
     r"Floor Amendment .+? Rejected": "amendment-failure",
     r"Floor (Committee )?Amendment.+?Adopted": "amendment-passage",
     r"Floor Amendment.+? Withdrawn": "amendment-withdrawal",
-    r"Pre\-filed": "introduction",
+    r"Pre\-filed": "filing",
     r"Withdrawn": "withdrawal",
     r"Re-?(referred|assigned)( to)?": "referral-committee",
     r"Recommit to Committee": "referral-committee",
@@ -80,6 +80,12 @@ class MDBillScraper(Scraper):
                 if not action_text:
                     continue
                 atype, committee = _classify_action(action_text)
+                # older sessions repeat "First Reading" in the second chamber
+                if (
+                    action_text.startswith("First Reading")
+                    and f'"{chamber}"' not in bill.from_organization
+                ):
+                    atype = "referral-committee"
                 action = bill.add_action(
                     action_text,
                     action_date.strftime("%Y-%m-%d"),

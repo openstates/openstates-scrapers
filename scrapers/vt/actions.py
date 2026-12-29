@@ -5,6 +5,7 @@ import re
 _actions = {
     "read first": {"type": "compare", "mappings": ["introduction"]},
     "read 1st time": {"type": "compare", "mappings": ["introduction"]},
+    "read the first time": {"type": "compare", "mappings": ["introduction"]},
     "first read": {"type": "compare", "mappings": ["introduction"]},
     "read second": {"type": "compare", "mappings": ["reading-2"]},
     "read 2nd": {"type": "compare", "mappings": ["reading-2"]},

@@ -72,7 +72,10 @@ class MOBillScraper(Scraper, LXMLMixin):
         # Alright. This covers both chambers and everything else.
         flags = [
             ("Introduced", "introduction"),
-            ("Offered", "introduction"),
+            # Prefiled bills are introduced when they are first read. "(H)" and
+            # "S" leave out the first reading in the second chamber.
+            ("Read First Time (H)", "introduction"),
+            ("S First Read", "introduction"),
             ("First Read", "reading-1"),
             ("Read Second Time", "reading-2"),
             ("Second Read", "reading-2"),
@@ -93,8 +96,14 @@ class MOBillScraper(Scraper, LXMLMixin):
         ]
         categories = []
         for flag, acat in flags:
-            if flag in action:
+            if flag in action and acat not in categories:
                 categories.append(acat)
+
+        # resolutions are offered, not read: "Offered (H)", "S Offered", "S offered"
+        if re.match(r"(S )?offered", action, re.IGNORECASE):
+            categories.append("introduction")
+        elif re.match(r"SS\S* Offered", action):
+            categories.append("substitution")
 
         return categories or None
 

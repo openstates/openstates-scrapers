@@ -5,7 +5,6 @@ _categorizer_rules = (
     Rule(r"Amendment proposed on floor", "amendment-introduction"),
     Rule(r"Amendment failed", "amendment-failure"),
     Rule(r"Amendment adopted, placed on calendar", ""),
-    Rule(r"^Filed with ", "introduction"),
     Rule(r"^Introduced", "introduction"),
     Rule(r"^Second reading", "reading-2"),
     Rule(r"passed as amended", "passage"),

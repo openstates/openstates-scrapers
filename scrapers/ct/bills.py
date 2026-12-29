@@ -193,6 +193,15 @@ class CTBillScraper(Scraper):
             action_attr = self.categorizer.categorize(action)
             classification = action_attr["classification"]
 
+            # The journals' "Introduction of Bills" lists each bill with its first
+            # referral. Later in a bill's history these aren't its introduction.
+            if not bill.actions and re.match(
+                r"REF\. TO JOINT COMM|NOMINATION REFERRED TO|EMERGENCY CERTIFICATION"
+                r"|ADOPTED|RULES SUSPENDED",
+                action,
+            ):
+                classification.append("introduction")
+
             bill.add_action(
                 description=action,
                 date=date,

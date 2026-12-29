@@ -280,6 +280,10 @@ class PABillScraper(Scraper):
             action = match.group(1)
             date = utils.parse_action_date(match.group(2))
             types = list(actions.categorize(action))
+            # no separate introduction is listed, so use the first action, usually
+            # the referral
+            if not bill.actions and "introduction" not in types:
+                types.append("introduction")
             bill.add_action(
                 action, tz.localize(date), chamber=chamber, classification=types
             )

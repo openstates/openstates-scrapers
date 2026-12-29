@@ -458,17 +458,33 @@ class NMBillScraper(Scraper):
             "7813": ("Veto Override Failed House", "veto-override-failure"),
             "7814": ("Veto Override Failed Senate", "veto-override-failure"),
             "7799": ("Dead", None),
-            "SENT": ("Sent to %s", ["introduction", "referral-committee"]),
+            "SENT": ("Sent to %s", "referral-committee"),
         }
 
         # these actions need a committee name spliced in
         actions_with_committee = ("SENT", "7650", "7654")
 
-        for action in [
+        # a bill is introduced with an order to refer it, to not print it or both
+        introduction_codes = ("SENT", "7650", "7651", "7652")
+        prefile_locations = ("HPREF", "SPREF")
+
+        actions = [
             row
             for row in self.access_to_csv("Actions")
             if row["BillID"].startswith(chamber_letter)
-        ]:
+        ]
+
+        # rows aren't in order, and only the first one after any prefiling is the
+        # introduction
+        first_sequence = {}
+        for action in actions:
+            if action["LocationCode"] not in prefile_locations:
+                sequence = int(action["Sequence"])
+                first_sequence[action["BillID"]] = min(
+                    sequence, first_sequence.get(action["BillID"], sequence)
+                )
+
+        for action in actions:
             bill_key = action["BillID"].replace(" ", "")
 
             if bill_key not in bills:
@@ -520,6 +536,15 @@ class NMBillScraper(Scraper):
                 actor = "upper"
             if action_name == "passed House":
                 actor = "lower"
+
+            if action["LocationCode"] in prefile_locations:
+                action_type = "filing"
+            elif (
+                action_code in introduction_codes
+                and int(action["Sequence"]) == first_sequence[action["BillID"]]
+            ):
+                action_type = ["introduction"] + ([action_type] if action_type else [])
+
             bills[bill_key].add_action(
                 action_name, action_date, chamber=actor, classification=action_type
             )

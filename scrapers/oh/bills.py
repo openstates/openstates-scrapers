@@ -359,6 +359,14 @@ class OHBillScraper(Scraper):
                     entity_type="organization",
                 )
 
+        # many resolutions are adopted when offered and list only that
+        if (
+            bill.actions
+            and "Adopted" in bill.actions[0]["description"]
+            and not any("introduction" in a["classification"] for a in bill.actions)
+        ):
+            bill.actions[0]["classification"].append("introduction")
+
     def pages(self, base_url, first_page):
         page = self.get(first_page)
         page = page.json()

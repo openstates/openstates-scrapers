@@ -264,7 +264,7 @@ class MEBillScraper(SSLRetryMixin, Scraper):
         bill.add_source(sponsors_url)
 
         docket_link = page.xpath("//a[contains(@href, 'dockets.asp')]")[0]
-        self.scrape_actions(bill, docket_link.attrib["href"])
+        self.scrape_actions(bill, docket_link.attrib["href"], chamber)
 
         # Add signed by guv action.
         if page.xpath('//b[contains(text(), "Signed by the Governor")]'):
@@ -497,7 +497,7 @@ class MEBillScraper(SSLRetryMixin, Scraper):
 
         yield vote
 
-    def scrape_actions(self, bill, url):
+    def scrape_actions(self, bill, url, origin):
         try:
             page = self.get(url, retry_on_404=True).text
         except scrapelib.HTTPError:
@@ -510,6 +510,7 @@ class MEBillScraper(SSLRetryMixin, Scraper):
         bill.add_source(url)
 
         path = "//b[. = 'Date']/../../../following-sibling::tr"
+        opened = False
         for row in page.xpath(path):
             date = row.xpath("string(td[1])")
             date = datetime.datetime.strptime(date, "%m/%d/%Y").date()
@@ -534,6 +535,17 @@ class MEBillScraper(SSLRetryMixin, Scraper):
 
             for action in actions:
                 attrs = self.categorizer.categorize(action)
+                # the first docket entry in the chamber of origin is the paper being
+                # presented there, unless it says it never was; one docket (132nd
+                # LD 1982) skips straight to the divided committee reports
+                if chamber == origin and not opened:
+                    opened = True
+                    if not re.search(
+                        r"not presented|not properly before|^reports read",
+                        action,
+                        re.I,
+                    ):
+                        attrs["classification"].append("introduction")
                 bill.add_action(
                     action,
                     date,

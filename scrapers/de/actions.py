@@ -12,10 +12,8 @@ rules = (
     Rule([r"(?<!un)favorable"], ["committee-passage-favorable"]),
     Rule(["Amendment (?P<bills>.+?) defeated"], ["amendment-failure"]),
     Rule(["introduced and adopted in lieu of (?P<bills>.+)"], ["introduction"]),
-    Rule(
-        ["assigned to (?P<committees>.+?) Committee in"],
-        ["referral-committee", "introduction"],
-    ),
+    Rule(["^Adopted in lieu of the original bill"], ["introduction"]),
+    Rule(["assigned to (?P<committees>.+?) Committee in"], ["referral-committee"]),
     Rule(["Signed by Governor"], ["executive-signature"]),
     Rule([r"Amendment (?P<bills>[\w\s]+?) Introduced"], ["amendment-introduction"]),
     Rule(["Amendment (?P<bills>.+?) -  Passed"], ["amendment-passage"]),

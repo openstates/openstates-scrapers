@@ -9,7 +9,9 @@ _categorizer_rules = (
             r"(?P<no_votes>\d+)\.( Page \S+\.)?\)"
         )
     ),
-    Rule(r"^Introduced", "introduction"),
+    Rule(r"^Introduced(?! measure version corrected)", "introduction"),
+    # Most Assembly bills start with this action instead of "Introduced"
+    Rule(r"^Read first time\. To print", "introduction"),
     Rule(r"Referred to (?P<committees>.+)", "referral-committee"),
     Rule(r"Referred to (?P<committees>.+?)(\.\s+suspense)", "referral-committee"),
     Rule(r"re-refer to Standing (?P<committees>[^.]+)\.", "referral-committee"),
@@ -56,7 +58,6 @@ _categorizer_rules = (
     Rule(r"refused passage", "failure"),
     Rule(r"returned to Secretary", "failure"),
     Rule(r"without further action", "failure"),
-    Rule(r"Introduced.", "introduction"),
     Rule(r"adopted Conference Committee", "committee-passage"),
     Rule(r"adopts Conference Committee", "committee-passage"),
     Rule(r"to Engrossing and Enrolling", "committee-passage"),

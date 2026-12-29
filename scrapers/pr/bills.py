@@ -326,6 +326,9 @@ class PRBillScraper(Scraper):
                 datetime.datetime.strptime(raw_date, "%m/%d/%Y")
             )
             parsed_action = self.classify_action(action_text)
+            if parsed_action[1] == "introduction":
+                # "Radicado" is the filing with the origin chamber's secretary
+                parsed_action[0] = chamber
 
             # manual fix for data error on 2017-2020 P S0623
             if action_date == datetime.datetime(1826, 8, 1):

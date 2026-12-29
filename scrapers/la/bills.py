@@ -421,4 +421,13 @@ class LABillScraper(Scraper, LXMLMixin):
                 classification=attrs["classification"],
             )
 
+        # House instruments are read for the first time upon introduction (House
+        # Rule 8.10), but the page only says "Read by title". It lists the newest
+        # action first, so the last such row is the introduction.
+        if bill_abbreviation[0] == "H":
+            for action in reversed(bill.actions):
+                if action["description"].startswith("Read by title"):
+                    action["classification"].append("introduction")
+                    break
+
         yield bill

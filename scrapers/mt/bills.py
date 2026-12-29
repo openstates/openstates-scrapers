@@ -283,6 +283,17 @@ class MTBillScraper(Scraper):
         if response["totalPages"] > page_num + 1:
             yield from self.scrape_list_page(session, page_num + 1)
 
+    def classify_action(self, bill: Bill, name: str, chamber: str) -> list:
+        classification = categorize_actions(name)
+        # the API lists a few introductions twice, and HB 1 (2025) as introduced
+        # in the Senate too; keep one, in the chamber of origin
+        if "introduction" in classification and (
+            chamber != self.bill_chambers[bill.identifier[0]]
+            or any("introduction" in a["classification"] for a in bill.actions)
+        ):
+            classification.remove("introduction")
+        return classification
+
     def scrape_actions(self, bill: Bill, row: dict):
         for action in row["draft"]["billStatuses"]:
             name = action["billStatusCode"]["name"]
@@ -314,7 +325,7 @@ class MTBillScraper(Scraper):
                 description,
                 date=when,
                 chamber=chamber,
-                classification=categorize_actions(name),
+                classification=self.classify_action(bill, name, chamber),
             )
 
             # we want to be able to look up the action name later for votes
@@ -434,7 +445,7 @@ class MTBillScraper(Scraper):
                 name,
                 date=when,
                 chamber=chamber,
-                classification=categorize_actions(name),
+                classification=self.classify_action(bill, name, chamber),
             )
 
             if action["yesVotes"] or action["noVotes"]:

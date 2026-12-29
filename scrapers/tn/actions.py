@@ -33,6 +33,7 @@ class Rule(namedtuple("Rule", "regex types stop attrs")):
 rules = (
     Rule("Filed for introduction", "filing"),
     Rule("Introduced, passed on first", ["introduction", "reading-1"]),
+    Rule(r"^Intro\., ref\. to", ["introduction", "referral-committee"]),
     # Some actions are listed in the wrong chamber column.
     # Fix the chamber before moving on to the other rules.
     Rule(r"^H\.\s", stop=False, chamber="lower"),
@@ -101,13 +102,13 @@ rules = (
     Rule("adopted am.", "amendment-passage"),
     Rule("Am. withdrawn", "amendment-withdrawal"),
     Rule("Divided committee report", "committee-passage"),
-    Rule("Filed for intro.", ["introduction", "reading-1"]),
+    Rule("Filed for intro.", "filing"),
     # TN has a process where it's 'passed' on each reading,
     # Prior to committee referral/passage and chamber passage
     # see http://www.capitol.tn.gov/about/billtolaw.html
     # these don't fall under committee-passage or passage classifications
-    Rule("Intro., P1C", ["introduction"]),
-    Rule("Introduced, Passed on First Consideration", ["introduction"]),
+    Rule("Intro., P1C", ["introduction", "reading-1"]),
+    Rule("Introduced, Passed on First Consideration", ["introduction", "reading-1"]),
     Rule("Reported back amended, do not pass", "committee-passage-unfavorable"),
     Rule("Reported back amended, do pass", "committee-passage-favorable"),
     Rule("Rec. For Pass.", "committee-passage-favorable"),
@@ -119,8 +120,13 @@ rules = (
     Rule("Ref. to", "referral-committee"),
     Rule("ref. to", "referral-committee"),
     Rule("Assigned to", "referral-committee"),
-    Rule("Received from House", "introduction"),
-    Rule("Received from Senate", "introduction"),
+    # arrivals from the other chamber
+    Rule(
+        "Received from (House|Senate), Passed on First Consideration",
+        ["receipt", "reading-1"],
+    ),
+    Rule("Received from (House|Senate), refer to", ["receipt", "referral-committee"]),
+    Rule("Received from (House|Senate)", "receipt"),
     Rule("Adopted, ", ["passage"]),
     Rule("Concurred, ", ["passage"]),
     Rule("Passed H., ", ["passage"]),
