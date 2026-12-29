@@ -751,6 +751,16 @@ class NHBillScraper(Scraper):
                         f"Failed to scrape sponsors from legacy page for LSR {bill}: {e}"
                     )
             unmark_referred_passage(self.bills[bill].actions)
+            # A bill carried over from last year keeps its actions from then. New
+            # bills aren't listed until the fall before their session.
+            prior_session = str(int(session) - 1)
+            if any(
+                action["date"] < f"{prior_session}-07-01"
+                for action in self.bills[bill].actions
+            ):
+                self.bills[bill].add_related_bill(
+                    self.bills[bill].identifier, prior_session, "prior-session"
+                )
             yield self.bills[bill]
 
     @functools.cache
