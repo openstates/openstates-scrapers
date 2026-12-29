@@ -42,7 +42,8 @@ rules = (
     Rule("Amendment.*adopted", "amendment-passage"),
     Rule("Laid before", "receipt"),
     Rule("adopts conference committee report", "committee-passage-favorable"),
-    Rule("Transmitted to the Governor", "executive-signature"),
+    # "Transmitted to the Governor" is left out on purpose: it is the notice sent
+    # after a special district bill is filed, not the passed bill ("Sent to the Governor")
     Rule("on the table", "deferral"),
     Rule("Amendment tabled", "deferral"),
     Rule("Committee substitute", "substitution"),
