@@ -116,7 +116,7 @@ class AREventScraper(Scraper):
 
             event_count += 1
             yield event
-            
+
         if event_count == 0:
             raise EmptyScrape
 
