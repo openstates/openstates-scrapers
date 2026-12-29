@@ -1,9 +1,10 @@
+import datetime
 import pytz
 import json
 import lxml
 import re
+import time
 import dateutil
-import requests
 from openstates.scrape import Scraper, Bill, VoteEvent
 from openstates.exceptions import EmptyScrape
 from utils.media import get_media_type
@@ -31,6 +32,8 @@ class ALBillScraper(Scraper):
     bill_ids = set()
     vote_keys = set()
     count = 0
+    act_failures = 0
+    last_act_request = 0
 
     gql_headers = {
         "Accept": "*/*",
@@ -89,6 +92,37 @@ class ALBillScraper(Scraper):
                 introducedFileUrl
                 engrossedFileUrl
                 enrolledFileUrl
+                actNbr
+                history {
+                    instrumentNbr
+                    calendarDate
+                    body
+                    matter
+                    amdSub
+                    amdSubFileUrl
+                    committee
+                    rollCallNbr
+                    voteSummary {
+                        rollCallNbr
+                        yeas
+                        nays
+                        abstains
+                        passes
+                        votes {
+                            vote
+                            member { fullName }
+                        }
+                    }
+                }
+                fiscalNotes {
+                    description
+                    fileUrl
+                    sortOrder
+                }
+                birs {
+                    matter
+                    calendarDate
+                }
                 __typename
                 }
                 count
@@ -148,13 +182,13 @@ class ALBillScraper(Scraper):
                 self.warning(f"No sponsors for {bill_id}")
                 continue
 
-            self.scrape_versions(bill, row)
-            yield from self.scrape_rest(bill, row)
-
             # AL removed instrumentUrl from API as of 1/20/25
             bill.add_source(
                 f"https://alaleg.gov/legislation/{bill_id}-{row['sessionAbbreviation']}"
             )
+
+            self.scrape_versions(bill, row)
+            yield from self.scrape_rest(bill, row)
 
             # some subjects are super long & more like abstracts, but it looks like whatever is before a comma or
             # semicolon is a clear enough subject. Adds the full given Subject as an Abstract & splits to add that
@@ -179,86 +213,15 @@ class ALBillScraper(Scraper):
         if page["data"]["instruments"]["count"] > offset:
             yield from self.scrape_bill_type(session, bill_type, offset + 50, limit)
 
-    # this is one api call to grab the actions (incl. nested vote summaries),
-    # fiscal notes, and budget isolation resolutions. In the new schema these
-    # are all fields directly on `instrument` rather than separate top-level
-    # queries (`instrumentHistories`/`fiscalNotes`/`birs` no longer exist as
-    # Query fields).
+    # history (incl. nested vote summaries), fiscal notes and budget isolation
+    # resolutions all come with the bill in the list query
     def scrape_rest(self, bill: Bill, bill_row: dict):
+        if bill_row["history"]:
+            yield from self.scrape_actions(
+                bill, bill_row["history"], bill_row, bill_row["actNbr"]
+            )
 
-        json_data = {
-            "query": """query billModal(
-            $sessionAbbreviation: String,
-            $instrumentNbr: String,
-            $instrumentType: InstrumentType
-            ) {
-            instrument: instrument(
-                where: {
-                sessionAbbreviation: { eq: $sessionAbbreviation }
-                instrumentNbr: { eq: $instrumentNbr }
-                instrumentType: { eq: $instrumentType }
-                }
-            ) {
-                id
-                instrumentNbr
-                currentStatus
-                shortTitle
-                introducedFileUrl
-                engrossedFileUrl
-                enrolledFileUrl
-                viewEnacted
-                actNbr
-                history {
-                instrumentNbr
-                calendarDate
-                body
-                matter
-                amdSub
-                amdSubFileUrl
-                committee
-                rollCallNbr
-                voteSummary {
-                    rollCallNbr
-                    yeas
-                    nays
-                    abstains
-                    passes
-                    votes {
-                    vote
-                    member { fullName }
-                    }
-                }
-                }
-                fiscalNotes {
-                description
-                fileUrl
-                sortOrder
-                }
-                birs {
-                matter
-                calendarDate
-                }
-                __typename
-            }
-            }
-            """,
-            "variables": {
-                "instrumentNbr": bill_row["instrumentNbr"],
-                "sessionAbbreviation": bill_row["sessionAbbreviation"],
-                "instrumentType": bill_row["instrumentType"],
-            },
-        }
-
-        page = self.post(
-            self.gql_url, headers=self.gql_headers, json=json_data, verify=False
-        )
-        page = json.loads(page.content)
-
-        instrument = page["data"]["instrument"]
-        if instrument and instrument.get("history"):
-            yield from self.scrape_actions(bill, instrument["history"], bill_row)
-
-        for row in (instrument or {}).get("fiscalNotes") or []:
+        for row in bill_row["fiscalNotes"] or []:
             bill.add_document_link(
                 f"Fiscal Note: {row['description']}",
                 row["fileUrl"],
@@ -266,7 +229,7 @@ class ALBillScraper(Scraper):
                 on_duplicate="ignore",
             )
 
-        for row in (instrument or {}).get("birs") or []:
+        for row in bill_row["birs"] or []:
             # So far it looks like "birs" do not have url
             if "fileUrl" in row:
                 bill.add_document_link(
@@ -296,54 +259,99 @@ class ALBillScraper(Scraper):
                 media_type="application/pdf",
             )
 
-    # the search JSON contains the act reference, but not the final text
-    # so scrape it from the SoS
-    def scrape_act(self, bill: Bill, url: str, effective: str):
-        try:
-            page = self.get(url, timeout=120).content
-        except requests.exceptions.ConnectTimeout:
-            self.warning(f"SoS website {url} is currently unavailable, skipping")
+    # The history shows "Enacted" for signed and unsigned acts alike. Only the
+    # Secretary of State's act page says which it was, and when.
+    # Never raises, the bill is complete without it.
+    def scrape_act(self, bill: Bill, act_number: str):
+        if self.act_failures >= 2:
             return
 
-        page = lxml.html.fromstring(page)
-        page.make_links_absolute(url)
-
-        act_number = (
-            page.xpath("//td[contains(text(), 'ACT NUMBER')]/text()")[0]
-            .replace("ACT NUMBER", "")
-            .strip()
+        year, _, number = act_number.partition("-")
+        url = (
+            "https://arc-sos.state.al.us/cgi/actdetail.mbr/detail"
+            f"?page=act&year={year}&act={number}"
         )
-        act_number = act_number.replace(" ", "")
+        for retry in (True, False):
+            # the site answers "You have exceeded the number accesses allowed"
+            # after about 70 pages in 5 minutes; one every 6 seconds is fine
+            time.sleep(max(0, self.last_act_request + 6 - time.time()))
+            self.last_act_request = time.time()
+            try:
+                content = self.get(url, timeout=30).content
+                if b"You have exceeded the number" in content:
+                    raise ValueError("rate limited")
+                break
+            except Exception as e:
+                # the site has short outages, and a skipped act loses the
+                # decision saved by earlier scrapes
+                if retry:
+                    self.warning(f"Retrying act {act_number} in 5 minutes: {e!r}")
+                    time.sleep(300)
+                    continue
+                self.act_failures += 1
+                self.warning(f"No governor's decision for act {act_number}: {e!r}")
+                if self.act_failures >= 2:
+                    self.warning("Skipping act pages for the rest of this scrape")
+                return
+        self.act_failures = 0
 
-        if page.xpath("//a[input[@value='View Image']]"):
-            act_text_url = page.xpath("//a[input[@value='View Image']]/@href")[0]
-            bill.add_version_link(
-                f"Act {act_number}",
-                act_text_url,
-                media_type=get_media_type(act_text_url),
-                on_duplicate="ignore",
-            )
+        # new acts can take a while to be posted
+        try:
+            act = {}
+            for label in lxml.html.fromstring(content).xpath(
+                "//td[@class='aiSosDetailDesc']"
+            ):
+                value = label.xpath("string(following-sibling::td[1])")
+                act[label.text_content().strip()] = " ".join(value.split())
 
-        bill.extras["AL_ACT_NUMBER"] = act_number
+            # HB 1 is "H - 1" there, HJR 1 is "HJR - 1"
+            act_bill = act["Bill Number"].replace(" - ", "")
+            if act_bill != re.sub(r"^([HS])B", r"\1", bill.identifier):
+                raise ValueError(f"page is for {act_bill}")
 
-        if effective:
-            date_effective = dateutil.parser.parse(effective).date()
-            bill.add_citation(
-                "Alabama Chapter Law",
-                act_number,
-                "chapter",
-                url=act_text_url,
-                effective=date_effective,
+            signed = {"Yes": True, "No": False}[act["Signed by Governor"]]
+            act_date = self.tz.localize(
+                datetime.datetime.strptime(
+                    act["Approved Date and Time"].split()[0], "%m-%d-%Y"
+                )
             )
-        else:
-            bill.add_citation(
-                "Alabama Chapter Law", act_number, "chapter", url=act_text_url
-            )
+        except Exception as e:
+            self.warning(f"No governor's decision for act {act_number}: {e!r}")
+            return
+        bill.add_source(url)
+
+        # proposed constitutional amendments go to the voters, not the governor
+        if act.get("Category") == "Amendment":
+            return
+        # some pages have a date from before the governor got the bill
+        if any(
+            act_date < a["date"]
+            for a in bill.actions
+            if "executive-receipt" in a["classification"]
+        ):
+            self.warning(f"Act {act_number} has a wrong approval date: {act_date}")
+            return
+        bill.add_action(
+            chamber="executive",
+            description=(
+                "Approved by Governor"
+                if signed
+                else "Became law without Governor's signature"
+            ),
+            date=act_date,
+            classification="executive-signature" if signed else "became-law",
+        )
+        # actions are stored in list order and "Enacted" comes after approval
+        texts = [a["description"] for a in bill.actions]
+        if "Enacted" in texts:
+            bill.actions.insert(texts.index("Enacted"), bill.actions.pop())
 
     # `histories` here is now the list returned directly by
-    # `instrument.history` (see scrape_rest), not a `{data: [...]}` wrapper.
+    # `instrument.history` (see scrape_bill_type), not a `{data: [...]}` wrapper.
     # Each history row may carry a nested `voteSummary` (see scrape_vote).
-    def scrape_actions(self, bill: Bill, histories: list, bill_row: dict):
+    def scrape_actions(
+        self, bill: Bill, histories: list, bill_row: dict, act_number: str
+    ):
 
         if bill_row["prefiledDate"]:
             action_date = dateutil.parser.parse(bill_row["prefiledDate"])
@@ -392,15 +400,13 @@ class ALBillScraper(Scraper):
             if row["rollCallNbr"] and row.get("voteSummary"):
                 yield from self.scrape_vote(bill, row, bill_row["sessionAbbreviation"])
 
-        # if bill_row["ViewEnacted"]:
-        #     self.scrape_act(
-        #         bill, bill_row["ViewEnacted"], bill_row["EffectiveDateCertain"]
-        #     )
+        if act_number:
+            self.scrape_act(bill, act_number)
 
     # NOTE: the old standalone `rollCallVotes(sessionAbbreviation, body,
     # rollCallNbr)` query no longer exists -- vote totals + individual votes
     # now come back inline as `voteSummary` on each `instrument.history` row
-    # (fetched in scrape_rest), so no extra HTTP request is needed per vote.
+    # (fetched in scrape_bill_type), so no extra HTTP request is needed per vote.
     # This method's signature/behavior is kept the same as the original
     # bills.py for minimal diff, but it now reads from `action_row["voteSummary"]`
     # instead of making a new request.
