@@ -1,6 +1,7 @@
 from openstates.scrape import Scraper, Bill, VoteEvent
 
 from .actions import categorize_actions
+import re
 import scrapelib
 import dateutil
 import pytz
@@ -30,6 +31,11 @@ class MTBillScraper(Scraper):
         "(LC) Draft Died in Process",
         "(LC) Draft Canceled",
     }
+
+    # Most amendment PDFs are the whole bill with the amendment inserted. Only the
+    # "condensed" ones and HB 2's per-section ones (HB0002.002.001.A.023_...) are
+    # limited to the amended parts.
+    amendment_only_re = re.compile(r"final-condensed|\.\d{3}\.[A-Z]\.\d{3}_")
 
     # legislator and action lookup tables for populating votes
     legislators_by_id = {}
@@ -498,10 +504,16 @@ class MTBillScraper(Scraper):
             # we could POST to https://api.legmt.gov/docs/v1/documents/shortPdfUrl?documentId=2710 and get back a better
             # GET url, but is that worth 5x the requests?
             for doc_row in page:
+                classification = ""
+                if endpoint == "Amendments" and self.amendment_only_re.search(
+                    doc_row["fileName"]
+                ):
+                    classification = "amendment"
                 doc_url = f"https://api.legmt.gov/docs/v1/documents/getContent?documentId={str(doc_row['id'])}"
                 bill.add_version_link(
                     doc_row["fileName"],
                     doc_url,
+                    classification=classification,
                     media_type="application/pdf",
                     on_duplicate="ignore",
                 )
