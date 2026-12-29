@@ -116,12 +116,22 @@ class OHBillScraper(Scraper):
 
                 # this stuff is version-specific
                 version_name = api_bill_version["version"]
-                pdf_link = self.short_base_url + api_bill_version["download"]
-                bill.add_version_link(
-                    version_name, pdf_link, media_type="application/pdf"
-                )
-                html_link = self.short_base_url + api_bill_version["download_html"]
-                bill.add_version_link(version_name, html_link, media_type="text/html")
+                if api_bill_version.get("download"):
+                    pdf_link = self.short_base_url + api_bill_version["download"]
+                    bill.add_version_link(
+                        version_name,
+                        pdf_link,
+                        media_type="application/pdf",
+                        on_duplicate="ignore",
+                    )
+                if api_bill_version.get("download_html"):
+                    html_link = self.short_base_url + api_bill_version["download_html"]
+                    bill.add_version_link(
+                        version_name,
+                        html_link,
+                        media_type="text/html",
+                        on_duplicate="ignore",
+                    )
 
                 # we'll use the latest bill_version for source
                 bill.add_source(bill_versions_url)
