@@ -109,6 +109,7 @@ class BillList(JsonPage):
             chambers = {
                 "House": "lower",
                 "Senate": "upper",
+                "B": "legislature",  # interim committees
             }
 
             sponsors_list = bill_data["sponsors"]

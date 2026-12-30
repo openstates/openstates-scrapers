@@ -84,7 +84,7 @@ class NorthDakota(State):
             "name": "69th Legislative Assembly (2025-26)",
             "start_date": "2025-01-07",
             "end_date": "2025-05-02",
-            "active": True,
+            "active": False,
         },
         {
             "_scraped_name": "70th Legislative Assembly (2027-28)",
@@ -92,7 +92,7 @@ class NorthDakota(State):
             "name": "70th Legislative Assembly (2027-28)",
             "start_date": "2027-01-07",  # TODO approximate; get real date when closer
             "end_date": "2028-05-02",  # TODO approximate; get real date when closer
-            "active": False,
+            "active": True,
         },
     ]
     ignored_scraped_sessions = [
