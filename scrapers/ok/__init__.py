@@ -235,6 +235,7 @@ class Oklahoma(State):
         "2000 Regular Session",
         "1999 Special Session",
         "1999 Regular Session",
+        "1998 Regular Session (WEB)",
         "1998 Regular Session",
         "1997 Regular Session",
         "1996 Regular Session",
