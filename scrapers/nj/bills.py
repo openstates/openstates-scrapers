@@ -260,6 +260,19 @@ class NJBillScraper(Scraper, MDBMixin):
 
         return (act_str, None)
 
+    @staticmethod
+    def split_codification(text):
+        """'2C:35-10f, 24:6I-48.6 and 2C:35-10g' -> one cite each; ranges
+        ('56:9-20 to 56:9-26') and 'Note to ...' stay whole; words with no
+        statute number ('TEMPORARY & EXECUTED', 'APPROPRIATION') are skipped."""
+        text = re.sub(r"\bet al\.?\s*$", "", text.strip(), flags=re.IGNORECASE)
+        cites = []
+        for part in re.split(r",|&|\band\b", text):
+            part = " ".join(part.split())
+            if re.search(r"\d+[A-Za-z]*:\d", part):
+                cites.append(part)
+        return cites
+
     def scrape(self, session=None):
         year_abr = ((int(session) - 209) * 2) + 2000
         self._init_mdb(year_abr)
@@ -300,6 +313,17 @@ class NJBillScraper(Scraper, MDBMixin):
                     legislative_session=session,
                     relation_type="companion",
                 )
+
+            # Statutes an enacted law affects, e.g. "48:7-28 and 48:7-29",
+            # "56:9-20 to 56:9-26", "Note to 52:27J-3", "... et al". The whole
+            # text goes in extras, because an "et al" list is partial.
+            codification = (rec.get("Codification") or "").strip()
+            if codification:
+                bill.extras["codification"] = codification
+                for cite in self.split_codification(codification):
+                    bill.add_citation(
+                        "New Jersey Statutes", cite, citation_type="final"
+                    )
 
             # TODO: last session info is in there too
             bill_dict[bill_id] = bill
