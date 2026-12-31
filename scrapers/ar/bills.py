@@ -386,7 +386,13 @@ class ARBillScraper(Scraper):
             else:
                 actor = "lower"
 
-            votevals = ["yes", "no", "not voting", "other"]
+            header_to_option = {
+                "Yeas": "yes",
+                "Nays": "no",
+                "Non Voting": "not voting",
+                "Present": "other",
+                "Excused": "excused",
+            }
             yes_count = int(
                 page.xpath(
                     "substring-after(//*[@id='bodyContent']/div/div/div/b[contains(text(), 'Yeas')], ': ')"
@@ -427,7 +433,6 @@ class ARBillScraper(Scraper):
                     )
                 )
                 vote.set_count("excused", excused_count)
-                votevals.append("excused")
             except (ValueError, IndexError):
                 pass
             vote.set_count("yes", yes_count)
@@ -440,7 +445,18 @@ class ARBillScraper(Scraper):
 
             divs = page.xpath(xpath)
 
-            for voteval, div in zip(votevals, divs):
+            # The AR vote page only renders a voteList div for categories that
+            # have at least one member, and empty categories (e.g. "Nays: 0")
+            # are omitted entirely. Relying on position would mislabel voters
+            # whenever an earlier category is empty.
+            for div in divs:
+                preceding_headers = div.xpath("preceding::b[1]/text()")
+                if not preceding_headers:
+                    continue
+                header_label = preceding_headers[0].split(":")[0].strip()
+                voteval = header_to_option.get(header_label)
+                if voteval is None:
+                    continue
                 for a in div.xpath(".//a"):
                     name_path = a.attrib["href"].strip()
                     first_split = name_path.split("=")[1]
