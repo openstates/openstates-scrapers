@@ -1,10 +1,25 @@
+import datetime
 import pytz
 import dateutil.parser
 import lxml
 import re
+from openstates.exceptions import EmptyScrape
 from openstates.scrape import Scraper, Event
 from io import BytesIO
 import fitz
+
+
+def session_has_started(session_start_date, today):
+    """
+    Return False only if we know the session has not convened yet.
+
+    A missing/unparseable start date returns True, so an empty scrape for a
+    session we know nothing about is still reported as a failure.
+    """
+    if not session_start_date:
+        return True
+    start = datetime.datetime.strptime(session_start_date, "%Y-%m-%d").date()
+    return start <= today.date()
 
 
 class FlEventScraper(Scraper):
@@ -42,8 +57,44 @@ class FlEventScraper(Scraper):
         if session is None:
             session = self.latest_session()
 
-        yield from self.scrape_lower_events(session)
-        yield from self.scrape_upper_events(session)
+        event_count = 0
+        for event in self.scrape_lower_events(session):
+            event_count += 1
+            yield event
+        for event in self.scrape_upper_events(session):
+            event_count += 1
+            yield event
+
+        if event_count == 0:
+            session_start_date = self.get_session_start_date_string(session)
+            if not session_has_started(session_start_date, self.today()):
+                # e.g. a regular session marked active before it convenes:
+                # no committee meetings are posted yet, which is expected
+                raise EmptyScrape(
+                    f"Session {session} starts {session_start_date}; no events yet"
+                )
+            # session has started (or is unknown) but nothing was found:
+            # fall through so the framework reports a ScrapeError, which may
+            # mean the site layout changed or requests are being blocked
+
+    def today(self):
+        return datetime.datetime.today()
+
+    def get_session_start_date_string(self, session):
+        session_instance = next(
+            (
+                s
+                for s in self.jurisdiction.legislative_sessions
+                if s["identifier"] == session
+            ),
+            None,
+        )
+
+        if session_instance is None:
+            self.warning("Session metadata could not be found for %s", session)
+            return None
+
+        return session_instance.get("start_date")
 
     def scrape_lower_events(self, session):
         self.headers = {
