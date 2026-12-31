@@ -19,3 +19,4 @@ vm_data/
 .run
 .pytest_cache
 _scrapes
+gha-creds-*.json
