@@ -28,11 +28,11 @@ class MABillScraper(Scraper):
         "Executive": "executive",
         "Joint": "legislature",
     }
-    # the words the bill page puts before an API title that starts in lowercase,
-    # by the API's LegislationTypeName (other types get none)
     # get_api_json's answer for a document the API doesn't have
     API_NOT_FOUND = object()
 
+    # the words the bill page puts before an API title that starts in lowercase,
+    # by the API's LegislationTypeName (other types get none)
     title_prefixes = {
         "Bill": "An Act",
         "Resolve": "Resolve",
@@ -244,8 +244,18 @@ class MABillScraper(Scraper):
         if doc.get("Cosponsors"):
             self.scrape_cosponsors(bill, bill_url)
 
-        # the API has no link to the PDF; every bill's PDF is at this address
-        bill.add_version_link("Bill Text", version_url, media_type="application/pdf")
+        # The API has no link to the PDF; every PDF is at this address. Some
+        # docket-only reports have none (the bill page's "Download PDF" button is
+        # disabled, and the address answers 404), so for a document with no bill
+        # number that isn't a bill, resolve or amendment, the link is checked first.
+        if (
+            bill_meta["BillNumber"]
+            or doc.get("LegislationTypeName") in self.title_prefixes
+            or not self.is_not_found(version_url)
+        ):
+            bill.add_version_link(
+                "Bill Text", version_url, media_type="application/pdf"
+            )
 
         self.scrape_actions(bill, history)
         yield bill
@@ -256,6 +266,16 @@ class MABillScraper(Scraper):
         if response.status_code == 400 and "/api/" in response.url:
             return True
         return super().accept_response(response, **kwargs)
+
+    def is_not_found(self, url):
+        # True only for a 404. The site answers a HEAD request with 404 even for a
+        # PDF that exists, so this is a GET that reads the status, not the file.
+        try:
+            response = self.get(url, verify=False, stream=True)
+        except requests.exceptions.RequestException:
+            return False
+        response.close()
+        return response.status_code == 404
 
     def get_api_json(self, url):
         # Returns the parsed JSON; [] for a bill with no history; API_NOT_FOUND
@@ -298,10 +318,11 @@ class MABillScraper(Scraper):
         if not name or name == "NONE":
             return
         # Type 1 is a legislator; 2 a committee; 3 and 4 other petitioners.
-        # The governor is listed as Type 1 (id GOV...), but the bill page
-        # didn't link her to a legislator profile, so she is an organization.
+        # The governor and lieutenant governor are listed as Type 1 (ids GOV...
+        # and "L G..."), but the bill page didn't link them to a legislator
+        # profile, so they are organizations.
         member_id = sponsor.get("Id") or ""
-        if sponsor.get("Type") == 1 and not member_id.startswith("GOV"):
+        if sponsor.get("Type") == 1 and not member_id.startswith(("GOV", "L G")):
             entity_type = "person"
         else:
             entity_type = "organization"
