@@ -138,6 +138,14 @@ class Connecticut(State):
             "end_date": "2026-05-06",
             "active": True,
         },
+        {
+            "_scraped_name": "2027",
+            "identifier": "2027",
+            "name": "2027 Regular Session",
+            "start_date": "2027-01-06",
+            "end_date": "2027-06-09",
+            "active": False,
+        },
     ]
     ignored_scraped_sessions = [
         "1991",
