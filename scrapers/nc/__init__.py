@@ -382,6 +382,15 @@ class NorthCarolina(State):
             "end_date": "2026-10-08",
             "active": True,
         },
+        {
+            "_scraped_name": "2027-2028 Session",
+            "classification": "primary",
+            "identifier": "2027",
+            "name": "2027-2028 Session",
+            "start_date": "2027-01-13",
+            "end_date": "2027-07-30",
+            "active": False,
+        },
     ]
     ignored_scraped_sessions = []
 
