@@ -20,7 +20,7 @@ chamber_names = {
 }
 
 # Used to extract parts of bill id
-bill_re = re.compile(r"(\w+?)\s*0*(\d+)")
+bill_re = re.compile(r"([A-Za-z]+)\s*0*(\d+)")
 
 # Used to remove prefixes from committee name
 committee_name_re = re.compile(r"(.*) Hearing Details", flags=re.IGNORECASE)
@@ -43,7 +43,7 @@ class IlEventScraper(Scraper):
         )[0].text_content()
 
         # Remove prefixes from the name like "Hearing notice for"
-        ctty_name = committee_name_re.match(ctty_name).group(1)
+        ctty_name = committee_name_re.match(ctty_name.strip()).group(1).strip()
 
         tables = doc.xpath(
             '//div[contains(@class, "card")][.//h2[contains(., "Hearing Details")]]//table'
@@ -61,7 +61,11 @@ class IlEventScraper(Scraper):
             metainf[key] = value
         where = metainf["Location"]
 
-        description = f"{chamber} {ctty_name}"
+        description = (
+            ctty_name
+            if ctty_name.startswith(f"{chamber} ")
+            else f"{chamber} {ctty_name}"
+        )
         # Remove committee suffix from names
         committee_suffix = " Committee"
         if description.endswith(committee_suffix):
@@ -86,20 +90,27 @@ class IlEventScraper(Scraper):
         event.add_participant(ctty_name, "organization")
 
         bills = doc.xpath(
-            '//div[contains(@class, "card")][.//h4[contains(., "Bills Assigned To Hearing")]]//table'
+            '//div[contains(@class, "card")][.//h2[contains(., "Bills Assigned To Hearing")]]//table'
         )
         if bills:
             bills = bills[0]
+            seen_bills = set()
             for bill in bills.xpath(".//tr")[1:]:
                 tds = bill.xpath(".//td")
                 if len(tds) < 4:
                     continue
                 # First, let's get the bill ID:
-                bill_id = tds[0].text_content()
+                bill_id = tds[0].text_content().strip()
 
                 # Apply correct spacing to bill id
-                (alpha, num) = bill_re.match(bill_id).groups()
+                match = bill_re.match(bill_id)
+                if not match:
+                    continue
+                alpha, num = match.groups()
                 bill_id = f"{alpha} {num}"
+                if bill_id in seen_bills:
+                    continue
+                seen_bills.add(bill_id)
 
                 agenda_item = event.add_agenda_item(bill_id)
                 agenda_item.add_bill(bill_id)
