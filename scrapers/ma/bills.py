@@ -102,6 +102,13 @@ class MABillScraper(Scraper):
         for row in json.loads(list_data):
             chambers = ["H", "S"]
 
+            # Docket-only filings (never printed as an actual bill) have no
+            # BillNumber and no detail page on malegislature.gov -- fetching
+            # them always 404s, so skip before making the request rather than
+            # letting scrape_bill() log a misleading "Server Error".
+            if row.get("IsDocketBookOnly") and not row["BillNumber"]:
+                continue
+
             # bill never flips from house to senate from docket -> intro so we're safe here
             # BillNumber can be set, but mapped to None, so use or here
             bill_id = row["BillNumber"] or row["DocketNumber"]
