@@ -180,7 +180,10 @@ class NEBillScraper(Scraper, LXMLMixin):
                     primary=False,
                 )
 
-            if "Governor" in action:
+            # override motions and votes name the governor but are the Legislature's
+            if "Governor" in action and not re.search(
+                r"notwithstanding|override", action, re.IGNORECASE
+            ):
                 actor = "executive"
             else:
                 actor = "legislature"
@@ -312,7 +315,9 @@ class NEBillScraper(Scraper, LXMLMixin):
                 chamber=chamber,
                 start_date=TIMEZONE.localize(date),
                 motion_text=motion_text,
-                classification="passage",
+                classification=(
+                    "veto-override" if "notwithstanding" in motion_text else "passage"
+                ),
                 result="pass" if passed else "fail",
             )
 
@@ -374,14 +379,20 @@ class NEBillScraper(Scraper, LXMLMixin):
             action_type = "filing"
         elif "Placed on Final Reading" in action:
             action_type = "reading-3"
+        elif "Passed notwithstanding" in action:
+            action_type = "veto-override-passage"
+        elif "Failed" in action and "notwithstanding" in action:
+            action_type = "veto-override-failure"
         elif "Passed" in action or "President/Speaker signed" in action:
             action_type = "passage"
         elif "Presented to Governor" in action:
             action_type = "executive-receipt"
+        elif "Returned by Governor without approval" in action:
+            action_type = "executive-veto"
+        elif "Approved by Governor with line-item veto" in action:
+            action_type = ["executive-signature", "executive-veto-line-item"]
         elif "Approved by Governor" in action:
             action_type = "executive-signature"
-        elif "Failed to pass notwithstanding the objections of the Governor" in action:
-            action_type = "executive-veto"
         elif "Failed" in action:
             action_type = "failure"
         elif "Bill withdrawn" in action:
