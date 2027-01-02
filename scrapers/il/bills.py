@@ -539,10 +539,15 @@ class IlBillScraper(SSLRetryMixin, Scraper):
         # 2. Go to the next heading.
         # 3. Backtrack and grab everything to, but not including, #1.
         # 4. Grab text of all, including nested, nodes.
-        summary_xpath = '//h5[text()="Synopsis As Introduced"]/../div[@class="list-group"]/span/text()'
-        if doc.xpath(summary_xpath):
-            summary = doc.xpath(summary_xpath)[0].strip()
-            bill.add_abstract(summary, note="")
+        summary_xpath = (
+            '//h2[normalize-space()="Synopsis As Introduced"]'
+            '/following-sibling::*[1][self::div and contains(concat(" ", normalize-space(@class), " "), " list-group ")]/span'
+        )
+        summary_nodes = doc.xpath(summary_xpath)
+        if summary_nodes:
+            summary = summary_nodes[0].text_content().strip()
+            if summary:
+                bill.add_abstract(summary, note="")
 
         bill.add_source(url)
         # sponsors
@@ -624,7 +629,7 @@ class IlBillScraper(SSLRetryMixin, Scraper):
             pdf_only = True
 
         for link in doc.xpath(
-            '//div[@id="content"]/div[contains(@class, "row")]//a[contains(@class, "content")]'
+            '//div[@id="content"]/div[contains(@class, "row") and not(contains(@class, "d-md-none"))]//a[contains(@class, "content")]'
         ):
             name = link.text_content().strip()
             url = link.get("href")
